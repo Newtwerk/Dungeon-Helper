@@ -1,0 +1,7 @@
+{
+  "name": "dungeon-helper",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/*.test.js", "test:browser": "node test/browser.mjs" },
+  "devDependencies": { "aedes": "2.2.1", "playwright": "1.63.0", "ws": "8.23.4" }
+}
