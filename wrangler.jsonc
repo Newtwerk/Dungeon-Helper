@@ -1,0 +1,10 @@
+{
+  // The online half of Dungeon Helper. Cloudflare publishes it on every push to main.
+  "name": "dungeon-helper",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "OFFICE", "class_name": "Office" }, { "name": "GAME", "class_name": "Game" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Office", "Game"] }],
+  "vars": { "SITES": "https://newtwerk.github.io" }
+}
