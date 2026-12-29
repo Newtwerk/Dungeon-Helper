@@ -3,17 +3,17 @@ import { html, useState, useEffect, useRef, Field, Input, Select, Check, Chips, 
 import { rollFor, armorClass, healthWord } from './engine.js';
 import { HOUSE, MASTERIES } from './rules.js';
 import { Scores, RollList, Trackers, Conditions, WeaponLines, WeaponEditor, blankWeapon, ItemForm, blankItem, CharEditor, NewCharacter } from './sheet.js';
-import { showCode, randomToken } from './crypto.js';
-import { audio } from './store.js';
+import { showCode, randomToken } from './codes.js';
 
-export function DM({ view: v, act, link, extra }) {
+// clips: {save(sessionId, id, sec, blob), load(id)} for voice notes
+export function DM({ view: v, act, link, extra, clips }) {
   const [tab, setTab] = useState('fight'), [more, setMore] = useState(false);
   const waiting = v.prompts.filter(p => p.status === 'open').length, whispers = v.notes.filter(n => n.from === 'player' && !n.read).length;
   const wide = useWide(), at = wide && tab === 'fight' ? 'ask' : tab;
   return html`<div class="dm"><header class="top"><div><h1>${v.name}</h1><p>${link ? html`Room code <b class="code">${showCode(v.code)}</b>` : v.kind === 'oneshot' ? 'One-shot' : 'Campaign'}</p></div><button type="button" onClick=${() => setMore(true)}>Game</button></header>
     <main>${(wide || at === 'fight') && html`<div class="col"><${Fight} v=${v} act=${act} link=${link} /></div>`}
       ${(wide || at !== 'fight') && html`<div class="col">${wide && html`<${Tabs} tab=${at} set=${setTab} tabs=${TABS(waiting, whispers).slice(1)} />`}
-        ${at === 'ask' && html`<${Ask} v=${v} act=${act} />`}${at === 'party' && html`<${Party} v=${v} act=${act} />`}${at === 'notes' && html`<${Sessions} v=${v} act=${act} />`}${at === 'rules' && html`<${Rules} v=${v} act=${act} />`}</div>`}</main>
+        ${at === 'ask' && html`<${Ask} v=${v} act=${act} />`}${at === 'party' && html`<${Party} v=${v} act=${act} />`}${at === 'notes' && html`<${Sessions} v=${v} act=${act} clips=${clips} />`}${at === 'rules' && html`<${Rules} v=${v} act=${act} />`}</div>`}</main>
     ${!wide && html`<${Tabs} bottom tab=${tab} set=${setTab} tabs=${TABS(waiting, whispers)} />`}
     ${more && html`<${Dialog} title="This game" onClose=${() => setMore(false)}><${Field} label="Name" value=${v.name} onSave=${x => tryTo(() => act('table.update', { name: x }))} maxlength="60" />
       <${Select} label="Type" value=${v.kind} set=${x => tryTo(() => act('table.update', { kind: x }))} options=${[['campaign', 'Campaign'], ['oneshot', 'One-shot']]} />${link && html`<${Invite} code=${v.code} link=${link} />`}${extra}</${Dialog}>`}</div>`;
@@ -114,18 +114,18 @@ function PartyMember({ c, v, act }) {
 }
 
 /* ---------- sessions ---------- */
-function Sessions({ v, act }) {
+function Sessions({ v, act, clips }) {
   const [fresh, setFresh] = useState(null), list = [...v.sessions].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.at - a.at);
   const add = async () => { const id = randomToken().slice(0, 12); setFresh(id); await tryTo(() => act('session.save', { id, date: today(), title: `Session ${v.sessions.length + 1}` })); };
   return html`<section><h2>Session history</h2><button type="button" class="main" onClick=${add}>Start a session summary</button>
     ${list.length ? list.map(s => html`<${Fold} key=${s.id} start=${s.id === fresh} title=${html`${s.title || 'Untitled session'}<small>${niceDate(s.date)}${s.shared ? ', shared with players' : ''}</small>`}>
       <div class="row wide1"><${Field} label="Title" value=${s.title} onSave=${x => tryTo(() => act('session.save', { id: s.id, title: x }))} /><${Field} label="Date" type="date" value=${s.date} onSave=${x => tryTo(() => act('session.save', { id: s.id, date: x }))} /></div>
       <${Field} label="What happened" area rows="8" value=${s.text} onSave=${x => tryTo(() => act('session.save', { id: s.id, text: x }))} placeholder="Type here, or tap the microphone on your keyboard to dictate." />
-      <${Voice} s=${s} act=${act} /><${Check} label="Share the written summary with players" on=${s.shared} set=${x => tryTo(() => act('session.save', { id: s.id, shared: x }))} />
-      <${Sure} onYes=${() => { for (const a of s.audio) audio.remove(a.id); tryTo(() => act('session.remove', { id: s.id })); }}>Delete this session</${Sure}></${Fold}>`) : html`<p class="hint">Write or record what happened after each game. Every campaign keeps its own history.</p>`}</section>`;
+      <${Voice} s=${s} act=${act} clips=${clips} /><${Check} label="Share the written summary with players" on=${s.shared} set=${x => tryTo(() => act('session.save', { id: s.id, shared: x }))} />
+      <${Sure} onYes=${() => tryTo(() => act('session.remove', { id: s.id }))}>Delete this session</${Sure}></${Fold}>`) : html`<p class="hint">Write or record what happened after each game. Every campaign keeps its own history.</p>`}</section>`;
 }
-function Voice({ s, act }) {
-  const [rec, setRec] = useState(null), [sec, setSec] = useState(0), live = useRef();
+function Voice({ s, act, clips }) {
+  const [rec, setRec] = useState(null), [sec, setSec] = useState(0), [unsent, setUnsent] = useState(null), live = useRef();
   useEffect(() => () => live.current?.stop(), []);
   useEffect(() => { if (!rec) return; const k = setInterval(() => setSec(Math.round((Date.now() - rec) / 1000)), 500); return () => clearInterval(k); }, [rec]);
   const start = async () => {
@@ -135,19 +135,22 @@ function Voice({ s, act }) {
     r.onstop = async () => {
       clearTimeout(limit); stream.getTracks().forEach(t => t.stop()); live.current = null; setRec(null);
       const id = randomToken().slice(0, 12), mime = r.mimeType || 'audio/mp4';
-      await tryTo(async () => { await audio.put(id, { mime, bytes: await new Blob(parts).arrayBuffer() }); await act('session.addAudio', { id: s.id, audio: { id, sec: Math.round((Date.now() - t0) / 1000) } }); }, 'Voice note saved.');
+      const sec = Math.round((Date.now() - t0) / 1000), blob = new Blob(parts, { type: mime });
+      const send = () => tryTo(() => clips.save(s.id, id, sec, blob), 'Voice note saved.');
+      if (!(await send())) setUnsent(() => async () => { if (await send()) setUnsent(null); });
     };
     const limit = setTimeout(() => r.state !== 'inactive' && r.stop(), 20 * 60000);
     live.current = { stop: () => r.state !== 'inactive' && r.stop() }; r.start(1000); setSec(0); setRec(Date.now());
   };
   const clock = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
-  return html`<h3>Voice notes</h3>${s.audio.map(a => html`<${Clip} key=${a.id} a=${a} label=${clock(a.sec)} drop=${() => { audio.remove(a.id); tryTo(() => act('session.dropAudio', { id: s.id, audioId: a.id })); }} />`)}
+  return html`<h3>Voice notes</h3>${s.audio.map(a => html`<${Clip} key=${a.id} a=${a} clips=${clips} label=${clock(a.sec)} drop=${() => tryTo(() => act('session.dropAudio', { id: s.id, audioId: a.id }))} />`)}
+    ${unsent && html`<p>Your last recording isn't saved yet. Keep this page open.</p><button type="button" class="main" onClick=${unsent}>Try saving again</button>`}
     ${rec ? html`<button type="button" class="danger" onClick=${() => live.current?.stop()}>Stop recording, ${clock(sec)}</button>` : html`<button type="button" onClick=${start}>Record a voice note</button>`}`;
 }
-function Clip({ a, label, drop }) {
-  const [url, set] = useState();
-  useEffect(() => { let u; audio.get(a.id).then(x => { if (x) set(u = URL.createObjectURL(new Blob([x.bytes], { type: x.mime }))); else set(''); }).catch(() => set('')); return () => u && URL.revokeObjectURL(u); }, []);
-  return html`<div class="clip">${url === '' ? html`<p class="hint">This recording isn't on this device.</p>` : html`<audio controls src=${url} aria-label=${'Voice note, ' + label}></audio>`}<${Sure} onYes=${drop}>Delete</${Sure}></div>`;
+function Clip({ a, clips, label, drop }) {
+  const [url, set] = useState(null);
+  useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
+  return html`<div class="clip">${url ? html`<audio controls src=${url} aria-label=${'Voice note, ' + label}></audio>` : html`<button type="button" onClick=${() => tryTo(async () => set(URL.createObjectURL(await clips.load(a.id))))}>Play voice note, ${label}</button>`}<${Sure} onYes=${drop}>Delete</${Sure}></div>`;
 }
 
 /* ---------- rules ---------- */

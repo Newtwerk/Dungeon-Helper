@@ -4,11 +4,13 @@ Live party screens for a D&D table. The DM runs the game on a laptop, tablet or 
 
 ## How it works
 
-It is a static site with no build step and no server of its own.
+- **The site** is static, with no build step. GitHub Pages serves it from `main`.
+- **The server** in `server/` runs on Cloudflare Workers with Durable Objects, and fits the free plan. It holds every game, checks every change, saves it straight away, and sends each person only what they may see. Cloudflare publishes it on every push to `main`. Its address goes in `config.js`.
+- **Players** need only the room code. **The DM** signs in with one password, which opens all games on any device.
 
-- **The DM's device runs the game.** It holds the campaign, checks every change, and sends each phone only what that player may see. Its screen must stay open during play.
-- **Phones connect through free public MQTT relays**, listed in `relay.js`. Every message goes through all of them, so one can go down. Messages are end-to-end encrypted. The key comes from the room code, and each phone also agrees its own key with the DM's device, so players can't read each other's notes.
-- **Games are saved in the DM's browser.** Use "Back up this game" to save a file, and "Restore a backup" to move to another device.
+To replace a forgotten DM password, add a secret named `DM_PASSWORD` to the Worker in Cloudflare (Settings, Variables and Secrets). It becomes the password and signs every device out.
+
+If the site moves to another address, add that address to `SITES` in `wrangler.jsonc`.
 
 ## Changing the rules
 
@@ -20,14 +22,14 @@ For changes to every new game, edit `rules.js`. It holds the standard 2014 5e ru
 | --- | --- |
 | `rules.js` | The game system as data |
 | `engine.js` | Every change to a game, the maths, and what each person may see |
-| `host.js`, `guest.js` | The DM's side and the player's side of the live link |
-| `crypto.js`, `relay.js`, `store.js` | Encryption, relays, saved data |
+| `server/` | The online half: `worker.js` (who may ask for what), `office.js` (DM password, list of games), `game.js` (one game) |
+| `link.js`, `store.js`, `codes.js` | The connection to the server, what a device remembers, room codes |
 | `dm.js`, `player.js`, `sheet.js`, `ui.js`, `app.js` | The screens |
 
 ## Tests
 
     npm install
     npm test                # rules and secrets
-    npm run test:browser    # a DM and seven phones in Chrome, through a local relay
+    npm run test:browser    # a DM and seven phones in Chrome, with the server running locally
 
-`vendor/` holds copies of [Preact with HTM](https://github.com/developit/htm) (MIT and Apache-2.0) and [MQTT.js](https://github.com/mqttjs/MQTT.js) (MIT).
+`vendor/` holds a copy of [Preact with HTM](https://github.com/developit/htm) (MIT and Apache-2.0).

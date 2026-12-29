@@ -17,10 +17,11 @@ export function Toasts() {
 // Runs a change and shows a refusal to the person. Resolves to true if it worked.
 export const tryTo = async (f, done) => { try { await f(); if (done) toast(done); return true; } catch (e) { toast(e.message, true); return false; } };
 
-// Saves when the person leaves the field. While they type, updates from others don't overwrite it.
+// Saves when the person leaves the field, and shows what they typed until it is saved.
+// While they type, updates from others don't overwrite it.
 export function Field({ label, value, onSave, type = 'text', area, hideLabel, ...rest }) {
   const [draft, set] = useState(null), shown = draft ?? value ?? '';
-  const save = () => { if (draft !== null && draft !== String(value ?? '')) onSave(draft); set(null); };
+  const save = async () => { if (draft !== null && draft !== String(value ?? '')) await onSave(draft); set(d => (d === draft ? null : d)); };
   const p = { value: shown, onInput: e => set(e.target.value), onBlur: save, 'aria-label': hideLabel ? label : undefined, ...rest };
   if (type === 'number') { p.inputmode = 'numeric'; p.type = 'text'; p.pattern = '-?[0-9]*'; } else p.type = type;
   if (!area) p.onKeyDown = e => { if (e.key === 'Enter') e.target.blur(); };
