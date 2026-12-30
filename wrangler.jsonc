@@ -3,7 +3,8 @@
   "name": "dungeon-helper",
   "main": "server/worker.js",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  "workers_dev": false,   // reached through gate/, never by its own address
+  "preview_urls": false,
   "durable_objects": { "bindings": [{ "name": "OFFICE", "class_name": "Office" }, { "name": "GAME", "class_name": "Game" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Office", "Game"] }],
   "vars": { "SITES": "https://newtwerk.github.io" }
