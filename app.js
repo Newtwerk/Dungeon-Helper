@@ -14,7 +14,7 @@ const go = hash => { location.hash = hash; };
 
 function App() {
   const [hash, set] = useState(location.hash.slice(1));
-  useEffect(() => { const f = () => { set(location.hash.slice(1)); scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  useEffect(() => { const f = () => { set(location.hash.slice(1)); scrollTo(0, 0); }; f(); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   const code = cleanCode(hash);
   return html`${hash === 'sample' ? html`<${Sample} />` : hash.startsWith('dm-') ? html`<${Run} key=${hash} code=${cleanCode(hash.slice(3))} />` : code.length === 8 ? html`<${Join} key=${code} code=${code} />` : html`<${Home} />`}<${Toasts} />`;
 }
