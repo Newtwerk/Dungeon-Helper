@@ -1,6 +1,6 @@
 // The game itself: pure state changes, with no network and no screen.
 // The DM's device, the sample game and the tests all run this file, so a rule has one home.
-import { STANDARD, MASTERIES, POTION_COST, CONDITIONS } from './rules.js';
+import { STANDARD, MASTERIES, ARMORS, SHIELD, POTION_COST, CONDITIONS } from './rules.js';
 
 export class GameError extends Error {}
 const fail = m => { throw new GameError(m); };
@@ -18,7 +18,7 @@ const targetOk = t => (typeof t === 'string' && /^(all|attack|damage|save|check|
 const cleanWeapon = w => ({
   id: okId(w.id), name: need(w.name, 'The weapon'), damage: str(w.damage, 20), type: str(w.type, 20),
   ability: str(w.ability, 24) || 'str', props: str(w.props, 120), range: str(w.range, 20),
-  mastery: str(w.mastery, 24), prof: w.prof !== false, bonus: int(w.bonus, -20, 20),
+  mastery: str(w.mastery, 24), base: str(w.base, 80), skin: str(w.skin, 80), look: str(w.look, 300), prof: w.prof !== false, bonus: int(w.bonus, -20, 20),
 });
 const cleanItem = i => ({
   id: okId(i.id), name: need(i.name, 'The item'), qty: int(i.qty, 1, 9999, 1), text: str(i.text, 400),
@@ -27,6 +27,11 @@ const cleanItem = i => ({
 });
 const cleanResource = r => { const max = int(r.max, 1, 99, 1); return { id: okId(r.id), name: need(r.name, 'The tracker'), max, used: int(r.used, 0, max), reset: ['short', 'long', 'turn'].includes(r.reset) ? r.reset : 'long' }; };
 
+const cleanOption = o => ({ id: okId(o.id), name: need(o.name, 'The option'), cost: str(o.cost, 24) || 'action', text: str(o.text, 400) });
+const cleanArmor = x => ({ id: okId(x.id), name: need(x.name, 'The armor'), base: int(x.base, 0, 40, 10), dex: ['two', 'none'].includes(x.dex) ? x.dex : 'all', plus: str(x.plus, 24) });
+// What a character is wearing: an armor's id, a shield, and a bonus of their own.
+const cleanWorn = x => ({ id: okId(x.id), shield: !!x.shield, bonus: int(x.bonus, -20, 40) });
+
 const RULE_LISTS = {
   abilities: x => ({ id: okId(x.id), name: need(x.name, 'The ability') }),
   skills: x => ({ id: okId(x.id), name: need(x.name, 'The skill'), ability: str(x.ability, 24) }),
@@ -34,9 +39,10 @@ const RULE_LISTS = {
   mods: x => ({ id: okId(x.id), label: need(x.label, 'The modifier'), target: targetOk(x.target), value: int(x.value, -20, 20) }),
   texts: x => ({ id: okId(x.id), title: need(x.title, 'The rule'), text: str(x.text, 2000) }),
   weapons: cleanWeapon,
+  armors: cleanArmor,
   masteries: x => ({ id: okId(x.id), name: need(x.name, 'The mastery'), text: str(x.text, 400) }),
 };
-const RULE_OPTIONS = { prof: ['standard', 'none'], monsterHealth: ['words', 'exact', 'hidden'] };
+const RULE_OPTIONS = { prof: ['standard', 'none'], monsterHealth: ['words', 'exact', 'hidden'], backgroundSkills: ['0', '1', '2', '3', '4', '5', '6'] };
 export function cleanRules(r) {
   const out = structuredClone(STANDARD);
   if (!r || typeof r !== 'object') return out;
@@ -47,22 +53,27 @@ export function cleanRules(r) {
 
 export function newCharacter(rules, c = {}) {
   const x = { id: uid(), name: '', player: '', cls: '', level: 1, ac: 10, hp: 10, maxHp: 10, temp: 0, speed: 30, prof: null, initBonus: 0,
-    abilities: {}, saves: {}, skills: {}, skillBonus: {}, weapons: [], items: [], resources: [], conditions: [], gold: 0, text: '', used: {} };
+    abilities: {}, saves: {}, skills: {}, skillBonus: {}, weapons: [], items: [], resources: [], options: [], conditions: [], gold: 0, text: '', used: {} };
   for (const a of rules.abilities) x.abilities[a.id] = 10;
   patchChar(rules, x, c);
   if (!x.name) fail('Your character needs a name.');
+  if (c.rolled) x.rolled = true;   // shown to the DM, who should have seen the dice
   for (const w of [].concat(c.weapons || []).slice(0, 30)) upsert(x.weapons, cleanWeapon(w), 30);
   for (const i of [].concat(c.items || []).slice(0, 200)) upsert(x.items, cleanItem(i), 200);
   for (const r of [].concat(c.resources || []).slice(0, 40)) upsert(x.resources, cleanResource(r), 40);
+  for (const o of [].concat(c.options || []).slice(0, 40)) upsert(x.options, cleanOption(o), 40);
   return x;
 }
 function patchChar(rules, c, p) {
   if (p.name !== undefined) c.name = str(p.name, 40) || c.name;
   if (p.player !== undefined) c.player = str(p.player, 40);
   if (p.cls !== undefined) c.cls = str(p.cls, 40);
+  if (p.training !== undefined) c.training = str(p.training, 600);
   if (p.text !== undefined) c.text = str(p.text, 6000);
   if (p.level !== undefined) c.level = int(p.level, 1, 30, 1);
   if (p.ac !== undefined) c.ac = int(p.ac, 0, 60, 10);
+  // No armor set means a fixed number, which characters made before this also use.
+  if (p.armor !== undefined) c.armor = p.armor && typeof p.armor === 'object' ? cleanWorn(p.armor) : null;
   if (p.maxHp !== undefined) { c.maxHp = int(p.maxHp, 1, 9999, 1); c.hp = Math.min(c.hp, c.maxHp); }
   if (p.hp !== undefined) c.hp = int(p.hp, 0, c.maxHp);
   if (p.temp !== undefined) c.temp = int(p.temp, 0, 999);
@@ -131,7 +142,23 @@ export function masteryFor(rules, c, w) {
   const mod = abilityMod(c, weaponAbility(rules, c, w));
   return { name: m.name, text: m.text.replaceAll('{mod}', Math.max(0, mod)).replaceAll('{dc}', 8 + mod + profBonus(rules, c)) };
 }
-export const armorClass = (rules, c) => c.ac + extras(rules, c, ['ac']).reduce((a, p) => a + p[1], 0);
+export const armorList = rules => [...ARMORS, ...(rules.armors || [])];
+// Armor class and why: {total, parts:[[why, number]]}. It follows Dexterity, armor, worn items and party-wide rules.
+export function armorFor(rules, c) {
+  const parts = [], w = c.armor;
+  if (!w) parts.push(['Set by hand', c.ac]);
+  else {
+    const a = armorList(rules).find(x => x.id === w.id) || ARMORS[0], dex = abilityMod(c, 'dex');
+    parts.push([a.name, a.base]);
+    if (a.dex !== 'none') parts.push(['Dexterity', a.dex === 'two' ? Math.min(2, dex) : dex]);
+    if (a.plus && rules.abilities.some(x => x.id === a.plus)) parts.push([abName(rules, a.plus), abilityMod(c, a.plus)]);
+    if (w.shield && !a.noShield) parts.push(['Shield', SHIELD]);
+    if (w.bonus) parts.push(['Extra', w.bonus]);
+  }
+  parts.push(...extras(rules, c, ['ac']));
+  return { total: parts.reduce((n, p) => n + p[1], 0), parts };
+}
+export const armorClass = (rules, c) => armorFor(rules, c).total;
 export function healthWord(hp, max) { const r = hp / max; return hp <= 0 ? 'Down' : r >= 1 ? 'Unhurt' : r > 0.5 ? 'Hurt' : r > 0.2 ? 'Bloodied' : 'Nearly dead'; }
 
 /* ---------- the table ---------- */
@@ -244,8 +271,8 @@ const DM = {
   'session.remove': (t, a) => { t.sessions = t.sessions.filter(s => s.id !== a.id); },
   'session.addAudio': (t, a) => { const s = t.sessions.find(x => x.id === a.id) || fail('That session was deleted.'); s.audio.push({ id: okId(a.audio?.id), sec: int(a.audio?.sec, 0, 1e5) }); },
   'session.dropAudio': (t, a) => { const s = t.sessions.find(x => x.id === a.id); if (s) s.audio = s.audio.filter(x => x.id !== a.audioId); },
-  'rules.set': (t, a) => { if (!own(RULE_LISTS, a.list)) fail('Unknown rule.'); const x = RULE_LISTS[a.list](a.entry || {}); upsert(t.rules[a.list], x, 60); if (a.list === 'abilities') for (const c of Object.values(t.chars)) c.abilities[x.id] ??= 10; },
-  'rules.remove': (t, a) => { if (!own(RULE_LISTS, a.list)) fail('Unknown rule.'); if (a.list === 'abilities' && ['str', 'dex', 'con'].includes(a.id)) fail('Attacks and initiative need that ability. Rename it instead.'); t.rules[a.list] = t.rules[a.list].filter(x => x.id !== a.id); },
+  'rules.set': (t, a) => { if (!own(RULE_LISTS, a.list)) fail('Unknown rule.'); const x = RULE_LISTS[a.list](a.entry || {}); upsert(t.rules[a.list] ||= [], x, 60); if (a.list === 'abilities') for (const c of Object.values(t.chars)) c.abilities[x.id] ??= 10; },
+  'rules.remove': (t, a) => { if (!own(RULE_LISTS, a.list)) fail('Unknown rule.'); if (a.list === 'abilities' && ['str', 'dex', 'con'].includes(a.id)) fail('Attacks and initiative need that ability. Rename it instead.'); t.rules[a.list] = (t.rules[a.list] || []).filter(x => x.id !== a.id); },
   'rules.option': (t, a) => { if (!own(RULE_OPTIONS, a.key) || !RULE_OPTIONS[a.key].includes(a.value)) fail('Unknown option.'); t.rules[a.key] = a.value; },
   'rules.load': (t, a) => { t.rules = cleanRules(a.rules); for (const c of Object.values(t.chars)) for (const x of t.rules.abilities) c.abilities[x.id] ??= 10; },
 };
@@ -273,6 +300,11 @@ const PLAYER = {
   },
   'resource.set': (t, a, c) => upsert(c.resources, cleanResource(a.resource || {}), 40),
   'resource.remove': (t, a, c) => { c.resources = c.resources.filter(r => r.id !== a.id); },
+  'option.set': (t, a, c) => upsert(c.options ||= [], cleanOption(a.option || {}), 40),
+  'option.remove': (t, a, c) => { c.options = (c.options || []).filter(o => o.id !== a.id); },
+  'move.spend': (t, a, c) => { c.used.feet = int((c.used.feet || 0) + int(a.feet, -500, 500), 0, c.speed * (1 + (c.used.dash || 0))); },
+  // Dashing costs an action, or a bonus action for those who can.
+  'move.dash': (t, a, c) => { spend(t, c, a.cost === 'bonus' ? 'bonus' : 'action'); c.used.dash = int((c.used.dash || 0) + 1, 0, 9); },
   'action.set': (t, a, c) => { const x = t.rules.actions.find(y => y.id === a.id) || fail('Unknown action.'); c.used[x.id] = int(a.used, 0, x.max); },
   'distance.set': (t, a, c) => { const m = monOf(t, a.monId); if (a.feet === '' || a.feet == null) delete m.dist[c.id]; else m.dist[c.id] = int(a.feet, 0, 5000); },
   'prompt.answer': (t, a, c) => {

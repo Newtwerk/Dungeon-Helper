@@ -2,7 +2,8 @@
 import { html, useState, useEffect, useRef, Field, Input, Select, Check, Chips, Sure, Dialog, Fold, Tabs, Bar, HpEdit, tryTo, toast, flip, signed, today, niceDate, ago, TARGETS } from './ui.js';
 import { rollFor, armorClass, healthWord } from './engine.js';
 import { HOUSE, MASTERIES } from './rules.js';
-import { Scores, RollList, Trackers, Conditions, WeaponLines, WeaponEditor, blankWeapon, ItemForm, blankItem, CharEditor, NewCharacter } from './sheet.js';
+import { Scores, RollList, Trackers, Conditions, WeaponLines, WeaponEditor, OwnWeapon, blankWeapon, ItemForm, blankItem, CharEditor } from './sheet.js';
+import { NewCharacter } from './create.js';
 import { showCode, randomToken } from './codes.js';
 
 // clips: {save(sessionId, id, sec, blob), load(id)} for voice notes
@@ -100,7 +101,7 @@ function Party({ v, act }) {
 }
 function PartyMember({ c, v, act }) {
   const [give, setGive] = useState(false), [edit, setEdit] = useState(false), [wpn, setWpn] = useState(null);
-  return html`<${Fold} title=${html`${c.name}<small>${[c.player, `level ${c.level} ${c.cls}`, v.online.includes(c.id) ? 'connected' : 'not connected'].filter(Boolean).join(', ')}</small>`} side=${html`<span class="hpside"><b>${c.hp}</b>/${c.maxHp}<${Bar} hp=${c.hp} max=${c.maxHp} /></span>`}>
+  return html`<${Fold} title=${html`${c.name}<small>${[c.player, `level ${c.level} ${c.cls}`, c.rolled && 'rolled for stats', v.online.includes(c.id) ? 'connected' : 'not connected'].filter(Boolean).join(', ')}</small>`} side=${html`<span class="hpside"><b>${c.hp}</b>/${c.maxHp}<${Bar} hp=${c.hp} max=${c.maxHp} /></span>`}>
     <${HpEdit} name=${c.name} onChange=${d => tryTo(() => act('hp.change', { charId: c.id, delta: d }))} />
     <h3>Items</h3>${c.items.length ? html`<ul class="list">${c.items.map(i => html`<li key=${i.id} class="item"><span class="wname">${i.name}${i.qty > 1 ? ` ×${i.qty}` : ''}<small>${i.text}</small></span>${i.qty > 1 && html`<button type="button" class="quiet" onClick=${() => tryTo(() => act('item.take', { charId: c.id, itemId: i.id, qty: 1 }))}>Take 1</button>`}<${Sure} onYes=${() => tryTo(() => act('item.take', { charId: c.id, itemId: i.id }))}>Take${i.qty > 1 ? ' all' : ''}</${Sure}></li>`)}</ul>` : html`<p class="hint">Nothing in the bag. ${c.gold} gold.</p>`}
     <button type="button" onClick=${() => setGive(true)}>Give an item</button>
@@ -109,7 +110,7 @@ function PartyMember({ c, v, act }) {
     <${Fold} title="Trackers"><${Trackers} c=${c} act=${act} /></${Fold}>
     <div class="buttons"><button type="button" onClick=${() => setEdit(true)}>Edit character</button><${Sure} onYes=${() => tryTo(() => act('char.release', { charId: c.id }), `${c.name} can now be picked on another phone.`)}>Move to another phone</${Sure}><${Sure} onYes=${() => tryTo(() => act('char.remove', { charId: c.id }))}>Delete character</${Sure}></div>
     ${give && html`<${ItemForm} title=${'Give ' + c.name + ' an item'} verb="Give item" rules=${v.rules} item=${blankItem} close=${() => setGive(false)} onSave=${async x => { if (await tryTo(() => act('item.give', { charId: c.id, item: x }), 'Item given.')) setGive(false); }} />`}
-    ${wpn && html`<${WeaponEditor} c=${c} rules=${v.rules} act=${act} w=${wpn} close=${() => setWpn(null)} />`}
+    ${wpn && (wpn.id || wpn.byHand ? html`<${WeaponEditor} c=${c} rules=${v.rules} act=${act} w=${wpn} close=${() => setWpn(null)} />` : html`<${OwnWeapon} c=${c} rules=${v.rules} act=${act} w=${wpn} close=${() => setWpn(null)} byHand=${() => setWpn({ ...wpn, byHand: true })} />`)}
     ${edit && html`<${Dialog} title=${'Edit ' + c.name} onClose=${() => setEdit(false)}><${CharEditor} c=${c} rules=${v.rules} act=${act} /></${Dialog}>`}</${Fold}>`;
 }
 
@@ -156,7 +157,7 @@ function Clip({ a, clips, label, drop }) {
 /* ---------- rules ---------- */
 function Rules({ v, act }) {
   const r = v.rules, [edit, set] = useState(null), open = (list, x) => set({ list, x });
-  const rows = (list, side) => html`<ul class="list">${r[list].map(x => html`<li key=${x.id}><button type="button" class="rulerow" onClick=${() => open(list, x)}><span class="wname">${x.name || x.title || x.label}</span><small>${side(x)}</small></button></li>`)}</ul>`;
+  const rows = (list, side) => html`<ul class="list">${(r[list] || []).map(x => html`<li key=${x.id}><button type="button" class="rulerow" onClick=${() => open(list, x)}><span class="wname">${x.name || x.title || x.label}</span><small>${side(x)}</small></button></li>`)}</ul>`;
   const ab = id => r.abilities.find(a => a.id === id)?.name || 'Ability', target = t => TARGETS(r).find(x => x[0] === t)?.[1] || t;
   return html`<section><h2>Always on</h2>${HOUSE.map(h => html`<div class="rule" key=${h.id}><h3>${h.title}</h3><p>${h.text}</p></div>`)}</section>
     <section><h2>House rules for this game</h2><p class="hint">Changes here only affect ${v.name}. Players see these on their Notes tab.</p>${rows('texts', () => '')}<button type="button" onClick=${() => open('texts', { title: '', text: '' })}>Write a rule</button></section>
@@ -165,18 +166,20 @@ function Rules({ v, act }) {
     <section><${Fold} title="Skills">${rows('skills', x => ab(x.ability))}<button type="button" onClick=${() => open('skills', { name: '', ability: 'wis' })}>Add a skill</button></${Fold}>
       <${Fold} title="Abilities">${rows('abilities', () => '')}<button type="button" onClick=${() => open('abilities', { name: '' })}>Add an ability</button></${Fold}>
       <${Fold} title="Custom weapons">${rows('weapons', x => `${x.damage} ${x.type}`)}<button type="button" onClick=${() => open('weapons', { ...blankWeapon })}>Add a weapon to the list</button></${Fold}>
+      <${Fold} title="Custom armor">${rows('armors', x => `AC ${x.base}${x.dex === 'none' ? '' : x.dex === 'two' ? ' + Dex, up to 2' : ' + Dex'}${x.plus ? ' + ' + ab(x.plus) : ''}`)}<button type="button" onClick=${() => open('armors', { name: '', base: 12, dex: 'all', plus: '' })}>Add armor to the list</button></${Fold}>
       <${Fold} title="Custom masteries">${rows('masteries', () => '')}<button type="button" onClick=${() => open('masteries', { name: '', text: '' })}>Add a mastery</button></${Fold}></section>
-    <section><h2>Options</h2><${Select} label="Players see monster health as" value=${r.monsterHealth} set=${x => tryTo(() => act('rules.option', { key: 'monsterHealth', value: x }))} options=${[['words', 'Words, such as Hurt or Bloodied'], ['exact', 'Exact hit points'], ['hidden', 'Nothing until it drops']]} /><${Select} label="Proficiency bonus" value=${r.prof} set=${x => tryTo(() => act('rules.option', { key: 'prof', value: x }))} options=${[['standard', 'Grows with level, from +2'], ['none', 'Not used']]} /></section>
+    <section><h2>Options</h2><${Select} label="Players see monster health as" value=${r.monsterHealth} set=${x => tryTo(() => act('rules.option', { key: 'monsterHealth', value: x }))} options=${[['words', 'Words, such as Hurt or Bloodied'], ['exact', 'Exact hit points'], ['hidden', 'Nothing until it drops']]} /><${Select} label="Proficiency bonus" value=${r.prof} set=${x => tryTo(() => act('rules.option', { key: 'prof', value: x }))} options=${[['standard', 'Grows with level, from +2'], ['none', 'Not used']]} /><${Select} label="Skills a new character gets from a background" value=${r.backgroundSkills || '2'} set=${x => tryTo(() => act('rules.option', { key: 'backgroundSkills', value: x }))} options=${['0', '1', '2', '3', '4', '5', '6'].map(n => [n, n])} /></section>
     ${edit && html`<${RuleEditor} ...${edit} rules=${r} act=${act} close=${() => set(null)} />`}`;
 }
 function RuleEditor({ list, x: start, rules, act, close }) {
   const [x, set] = useState(start), up = k => y => set(z => ({ ...z, [k]: y })), name = list === 'texts' ? 'title' : list === 'mods' ? 'label' : 'name';
-  const titles = { texts: 'House rule', mods: 'Bonus or penalty', actions: 'Action type', skills: 'Skill', abilities: 'Ability', weapons: 'Custom weapon', masteries: 'Custom mastery' };
+  const titles = { texts: 'House rule', mods: 'Bonus or penalty', actions: 'Action type', skills: 'Skill', abilities: 'Ability', weapons: 'Custom weapon', armors: 'Custom armor', masteries: 'Custom mastery' };
   return html`<${Dialog} title=${titles[list]} onClose=${close}><${Input} label=${list === 'texts' ? 'Title' : 'Name'} value=${x[name]} set=${up(name)} maxlength="80" />
     ${(list === 'texts' || list === 'masteries') && html`<${Input} label="What it does" area value=${x.text} set=${up('text')} />`}
     ${list === 'mods' && html`<div class="row"><${Select} label="Applies to" value=${x.target} set=${up('target')} options=${TARGETS(rules)} /><${Input} label="Amount" placeholder="1 or -1" value=${x.value} set=${up('value')} /></div>`}
     ${list === 'actions' && html`<${Input} label="How many each turn" type="number" value=${x.max} set=${up('max')} />`}
     ${list === 'skills' && html`<${Select} label="Uses" value=${x.ability} set=${up('ability')} options=${rules.abilities.map(a => [a.id, a.name])} />`}
+    ${list === 'armors' && html`<div class="row"><${Input} label="Base armor class" type="number" value=${x.base} set=${up('base')} /><${Select} label="Adds Dexterity" value=${x.dex} set=${up('dex')} options=${[['all', 'All of it'], ['two', 'Up to +2'], ['none', 'No']]} /></div><${Select} label="Also adds" value=${x.plus} set=${up('plus')} options=${[['', 'Nothing else'], ...rules.abilities.map(a => [a.id, a.name])]} />`}
     ${list === 'weapons' && html`<div class="row"><${Input} label="Damage" value=${x.damage} set=${up('damage')} /><${Input} label="Type" value=${x.type} set=${up('type')} /></div><div class="row"><${Select} label="Uses" value=${x.ability} set=${up('ability')} options=${[['finesse', 'Best of Str or Dex'], ...rules.abilities.map(a => [a.id, a.name])]} /><${Select} label="Mastery" value=${x.mastery} set=${up('mastery')} options=${[['', 'None'], ...rules.masteries.map(m => [m.id, m.name]), ...MASTERIES.map(m => [m.id, m.name])]} /></div><${Input} label="Properties" value=${x.props} set=${up('props')} /><${Input} label="Range" value=${x.range} set=${up('range')} />`}
     <div class="buttons"><button type="button" class="main" onClick=${async () => { if (await tryTo(() => act('rules.set', { list, entry: x }))) close(); }}>Save</button>${start.id && html`<${Sure} onYes=${async () => { if (await tryTo(() => act('rules.remove', { list, id: start.id }))) close(); }}>Remove</${Sure}>`}</div></${Dialog}>`;
 }

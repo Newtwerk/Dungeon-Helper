@@ -32,9 +32,10 @@ export function Field({ label, value, onSave, type = 'text', area, hideLabel, ..
 export const Input = ({ label, value, set, type = 'text', area, ...rest }) => html`<label class=${'field' + (type === 'number' ? ' num' : '')}><span>${label}</span>${area
   ? html`<textarea rows="3" value=${value} onInput=${e => set(e.target.value)} ...${rest}></textarea>`
   : html`<input type=${type === 'number' ? 'text' : type} inputmode=${type === 'number' ? 'numeric' : undefined} value=${value} onInput=${e => set(e.target.value)} ...${rest} />`}</label>`;
-export const Select = ({ label, value, set, options, children }) => html`<label class="field"><span>${label}</span><select value=${value} onChange=${e => set(e.target.value)}>${children || options.map(([v, t]) => html`<option value=${v} selected=${v === value}>${t}</option>`)}</select></label>`;
+export const Select = ({ label, value, set, options, children }) => html`<label class="field"><span>${label}</span><select aria-label=${label} value=${value} onChange=${e => set(e.target.value)}>${children || options.map(([v, t]) => html`<option value=${v} selected=${v === value}>${t}</option>`)}</select></label>`;
 export const Check = ({ label, on, set }) => html`<label class="check"><input type="checkbox" checked=${on} onChange=${e => set(e.target.checked)} /><span>${label}</span></label>`;
-export const Chips = ({ options, value, toggle, label }) => html`<div class="chips" role="group" aria-label=${label}>${options.map(([v, t]) => html`<button type="button" key=${v} aria-pressed=${value.includes(v)} onClick=${() => toggle(v)}>${t}</button>`)}</div>`;
+// max: once that many are picked, the rest can't be.
+export const Chips = ({ options, value, toggle, label, max = Infinity }) => html`<div class="chips" role="group" aria-label=${label}>${options.map(([v, t]) => html`<button type="button" key=${v} aria-pressed=${value.includes(v)} disabled=${!value.includes(v) && value.length >= max} onClick=${() => toggle(v)}>${t}</button>`)}</div>`;
 export const flip = (list, v) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v]);
 
 export function Sure({ children, onYes, cls = 'quiet' }) {
@@ -55,7 +56,7 @@ export function Fold({ title, side, children, start = false }) {
 export const Tabs = ({ tabs, tab, set, bottom }) => html`<nav class=${'tabs' + (bottom ? ' bottom' : '')}>${tabs.map(([id, name, dot]) => html`<button type="button" key=${id} aria-current=${tab === id ? 'page' : undefined} onClick=${() => { set(id); scrollTo(0, 0); }}>${name}${dot ? html`<i class="dot"><span class="sr">, something new</span></i>` : ''}</button>`)}</nav>`;
 export const D20 = ({ children }) => html`<div class="d20"><svg viewBox="0 0 200 220" aria-hidden="true"><path class="face" d="M100 6 190 58v104l-90 52-90-52V58z"/><path class="edge" d="M100 6 190 58v104l-90 52-90-52V58zM100 6 48 142h104zM10 58l38 84-38 20M190 58l-38 84 38 20M48 142l52 72 52-72M10 58 100 6l90 52"/></svg><div>${children}</div></div>`;
 export const Bar = ({ hp, max }) => html`<span class="bar" aria-hidden="true"><i style=${{ width: Math.max(0, Math.min(100, 100 * hp / max)) + '%' }}></i></span>`;
-export const Parts = ({ roll }) => roll.parts.length ? html`<p class="parts">${roll.parts.map(([w, n]) => html`<span key=${w}>${w} <b>${signed(n)}</b></span>`)}</p>` : null;
+export const Parts = ({ roll, plain }) => roll.parts.length ? html`<p class="parts">${roll.parts.map(([w, n]) => html`<span key=${w}>${w} <b>${plain && w === roll.parts[0][0] ? n : signed(n)}</b></span>`)}</p>` : null;
 
 // Damage or healing, by a typed amount.
 export function HpEdit({ onChange, name }) {

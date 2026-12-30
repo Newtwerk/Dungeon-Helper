@@ -2,7 +2,10 @@
 import { html, useState, useEffect, useRef, Field, Input, Select, Dialog, Tabs, D20, Bar, Parts, HpEdit, Fold, tryTo, chime, signed, niceDate, ago } from './ui.js';
 import { rollFor, armorClass, damageFor, masteryFor } from './engine.js';
 import { HOUSE, POTION_COST } from './rules.js';
-import { Scores, RollList, Trackers, Conditions, WeaponLines, WeaponEditor, blankWeapon, ItemForm, blankItem, CharEditor } from './sheet.js';
+import { trainingOf } from './classes.js';
+import { optionsFor, feetLeft } from './options.js';
+import { reachOf } from './skins.js';
+import { ArmorPicker, Scores, RollList, Trackers, Conditions, WeaponLines, OwnWeapon, blankWeapon, ItemForm, blankItem, CharEditor } from './sheet.js';
 
 export function Player({ view: v, act, status }) {
   const [tab, setTab] = useState('fight'), c = v.chars[v.me];
@@ -28,12 +31,14 @@ export function Player({ view: v, act, status }) {
   </div>`;
 }
 function Head({ c, v, act }) {
-  const [on, set] = useState(false);
+  const [on, set] = useState(false), [armor, setArmor] = useState(false);
   return html`<header class="top"><div><h1>${c.name}</h1><p>${[`Level ${c.level} ${c.cls}`.trim(), v.name].join(', ')}</p></div>
     <button type="button" class="hp" onClick=${() => set(true)} aria-label=${`Hit points ${c.hp} of ${c.maxHp}. Change`}><b>${c.hp}</b><span>of ${c.maxHp} HP${c.temp ? ` +${c.temp}` : ''}</span><${Bar} hp=${c.hp} max=${c.maxHp} /></button>
-    <div class="ac"><b>${armorClass(v.rules, c)}</b><span>AC</span></div>
+    <button type="button" class="ac" onClick=${() => setArmor(true)} aria-label=${`Armor class ${armorClass(v.rules, c)}. Change`}><b>${armorClass(v.rules, c)}</b><span>AC</span></button>
+  </header>
+    ${armor && html`<${Dialog} title="Armor class" onClose=${() => setArmor(false)}><${ArmorPicker} c=${c} rules=${v.rules} onSave=${patch => tryTo(() => act('char.update', { patch }))} /></${Dialog}>`}
     ${on && html`<${Dialog} title="Hit points" onClose=${() => set(false)}><p class="huge">${c.hp} <small>of ${c.maxHp}</small></p><${HpEdit} name=${c.name} onChange=${d => tryTo(() => act('hp.change', { delta: d }))} /><${Field} label="Temporary hit points" type="number" value=${c.temp} onSave=${x => tryTo(() => act('char.update', { patch: { temp: x } }))} /><h3>Conditions</h3><${Conditions} list=${c.conditions} onSave=${l => tryTo(() => act('char.update', { patch: { conditions: l } }))} /></${Dialog}>`}
-  </header>`;
+`;
 }
 const YourTurn = ({ v, go }) => html`<${Dialog} title="Your turn!" cls="yourturn"><p>Round ${v.combat.round}</p><button type="button" class="main" onClick=${go}>Start my turn</button></${Dialog}>`;
 
@@ -61,17 +66,38 @@ function Fight({ v, c, act }) {
   return html`
     ${combat.phase === 'on' && html`<section class=${'turn' + (away === 0 ? ' mine' : '')}>${away === 0 ? html`<h2>Your turn!</h2><button type="button" class="main" onClick=${() => tryTo(() => act('turn.end'))}>End my turn</button>` : html`<h2>${who}'s turn</h2><p>${away === 1 ? "You're next." : away ? `${away} turns until yours.` : 'Watch for your turn.'}</p>`}</section>`}
     ${combat.phase === 'init' && html`<section class="turn"><h2>A fight is starting</h2><p>${combat.entries.find(e => e.id === v.me)?.init != null ? 'Your initiative is in. Waiting for the others.' : 'Roll initiative.'}</p></section>`}
-    ${combat.phase !== 'off' && html`<section><h2>This turn</h2><div class="actions">${v.rules.actions.map(a => { const used = c.used[a.id] || 0; return html`<button type="button" key=${a.id} aria-pressed=${used >= a.max} onClick=${() => tryTo(() => act('action.set', { id: a.id, used: used >= a.max ? 0 : used + 1 }))}><b>${a.name}</b><span>${used >= a.max ? 'Used' : a.max > 1 ? `${a.max - used} left` : a.id === 'move' ? `${c.speed} ft` : 'Ready'}</span></button>`; })}</div></section>`}
+    ${combat.phase !== 'off' && html`<section><h2>This turn</h2><div class="actions">${v.rules.actions.map(a => { const used = c.used[a.id] || 0; return html`<button type="button" key=${a.id} aria-pressed=${used >= a.max} onClick=${() => tryTo(() => act('action.set', { id: a.id, used: used >= a.max ? 0 : used + 1 }))}><b>${a.name}</b><span>${used >= a.max ? 'Used' : a.max > 1 ? `${a.max - used} left` : a.id === 'move' ? `${feetLeft(c)} ft` : 'Ready'}</span></button>`; })}</div></section>`}
     ${monsters.length > 0 && html`<section><h2>Monsters</h2><ul class="list">${monsters.map(m => html`<li key=${m.id} class=${'mon' + (m.down ? ' down' : '')}><span class="wname">${m.name}<small>${[m.health, ...m.conditions].filter(Boolean).join(', ')}</small></span>${!m.down && html`<label class="feet"><${Field} hideLabel label=${'Distance to ' + m.name + ' in feet'} type="number" placeholder="?" value=${m.feet} onSave=${x => tryTo(() => act('distance.set', { monId: m.id, feet: x }))} /><span>ft away</span></label>`}</li>`)}</ul></section>`}
     <section><h2>Weapons</h2>${c.weapons.length ? html`<ul class="list">${c.weapons.map(w => html`<li key=${w.id}><button type="button" class="weapon" onClick=${() => setAtk(w.id)}><${WeaponLines} c=${c} rules=${v.rules} w=${w} /></button></li>`)}</ul>` : html`<p class="hint">Add your weapons to see what to add to each attack.</p>`}<button type="button" class="quiet" onClick=${() => setEdit(blankWeapon)}>Add a weapon</button></section>
+    <${Options} v=${v} c=${c} act=${act} />
     ${combat.phase !== 'off' && html`<section><h2>Turn order</h2><ol class="order">${combat.entries.map(e => html`<li key=${e.id} aria-current=${e.id === combat.turn ? 'true' : undefined} class=${v.monsters[e.id]?.down ? 'down' : ''}><span>${(v.chars[e.id] || v.monsters[e.id])?.name}${e.id === v.me ? ' (you)' : ''}</span><b>${e.type === 'char' ? e.init ?? '…' : ''}</b></li>`)}</ol></section>`}
     ${atk && c.weapons.some(w => w.id === atk) && html`<${Attack} v=${v} c=${c} act=${act} w=${c.weapons.find(w => w.id === atk)} close=${() => setAtk(null)} edit=${w => { setAtk(null); setEdit(w); }} />`}
-    ${edit && html`<${WeaponEditor} c=${c} rules=${v.rules} act=${act} w=${edit} close=${() => setEdit(null)} />`}`;
+    ${edit && html`<${OwnWeapon} c=${c} rules=${v.rules} act=${act} w=${edit} close=${() => setEdit(null)} />`}`;
+}
+// Everything the character can do, grouped by what it costs. Their own features come first.
+function Options({ v, c, act }) {
+  const [edit, set] = useState(null), all = optionsFor(v.rules, c), fighting = v.combat.phase === 'on', go = (op, a) => tryTo(() => act(op, a));
+  const uses = name => c.resources.find(r => r.name.toLowerCase() === name.toLowerCase());
+  const row = (o, cost) => { const r = uses(o.name); return html`<li key=${o.id || o.name}><p><b>${o.name}</b>${r && html`<small>${r.max - r.used} of ${r.max} left</small>`}</p><p>${o.text}</p>${o.dash && fighting && html`<button type="button" disabled=${(c.used[cost] || 0) >= (v.rules.actions.find(a => a.id === cost)?.max || 1)} onClick=${() => go('move.dash', { cost })}>Dash, +${c.speed} ft</button>`}${o.id && html`<button type="button" class="quiet" onClick=${() => set(o)}>Edit</button>`}</li>`; };
+  return html`<section class="options"><h2>What you can do</h2>
+    ${v.rules.actions.map(a => { const used = c.used[a.id] || 0, spent = fighting && used >= a.max, list = all[a.id], mine = list.filter(o => o.own), rest = list.filter(o => !o.own); return html`<div key=${a.id} class=${'group' + (spent ? ' spent' : '')}>
+      <h3>${a.name}<small>${a.id === 'move' ? (spent ? 'Used' : `${feetLeft(c)} of ${c.speed * (1 + (c.used.dash || 0))} ft left`) : !fighting ? '' : spent ? 'Used' : a.max > 1 ? `${a.max - used} left` : 'Ready'}</small></h3>
+      ${a.id === 'move' && fighting && html`<div class="buttons"><button type="button" disabled=${spent || !feetLeft(c)} onClick=${() => go('move.spend', { feet: 5 })}>Move 5 ft</button><button type="button" disabled=${spent || !c.used.feet} onClick=${() => go('move.spend', { feet: -5 })}>Take back 5 ft</button></div>`}
+      ${list.length ? html`<ul>${mine.map(o => row(o, a.id))}${rest.map(o => row(o, a.id))}</ul>` : html`<p class="hint">Nothing here yet.</p>`}</div>`; })}
+    <p class="hint">Features from your race, subclass and feats aren't filled in. Add them here and they'll show with the rest.</p>
+    <button type="button" class="quiet" onClick=${() => set({ name: '', cost: 'action', text: '' })}>Add an option</button>
+    ${edit && html`<${EditOption} o=${edit} rules=${v.rules} act=${act} close=${() => set(null)} />`}</section>`;
+}
+function EditOption({ o, rules, act, close }) {
+  const [x, set] = useState(o), up = k => v => set({ ...x, [k]: v });
+  return html`<${Dialog} title=${o.id ? 'Edit option' : 'Add an option'} onClose=${close}><${Input} label="Name" placeholder="Breath weapon, Healing Word" value=${x.name} set=${up('name')} maxlength="80" />
+    <${Select} label="What it costs" value=${x.cost} set=${up('cost')} options=${rules.actions.map(a => [a.id, a.name])} /><${Input} label="What it does" area value=${x.text} set=${up('text')} maxlength="400" />
+    <div class="buttons"><button type="button" class="main" onClick=${async () => { if (await tryTo(() => act('option.set', { option: x }))) close(); }}>Save option</button>${o.id && html`<${Sure} onYes=${async () => { if (await tryTo(() => act('option.remove', { id: o.id }))) close(); }}>Remove</${Sure}>`}</div></${Dialog}>`;
 }
 function Attack({ v, c, act, w, close, edit }) {
   const foes = Object.values(v.monsters).filter(m => !m.down), [monId, setMon] = useState(foes.length === 1 ? foes[0].id : ''), [die, setDie] = useState(''), [dmg, setDmg] = useState('');
   const r = rollFor(v.rules, c, 'attack', w.id), n = parseInt(die, 10), ok = n >= 1 && n <= 20, m = masteryFor(v.rules, c, w);
-  return html`<${Dialog} title=${w.name} onClose=${close} cls="ask"><${D20}><b>${ok ? n + r.total : signed(r.total)}</b></${D20}><p class="lead">Roll a d20 and add ${signed(r.total)} to hit. Damage is ${damageFor(v.rules, c, w)} ${w.type}.</p><${Parts} roll=${r} />
+  return html`<${Dialog} title=${w.name} onClose=${close} cls="ask"><${D20}><b>${ok ? n + r.total : signed(r.total)}</b></${D20}>${w.look && html`<p class="hint">${w.look}</p>`}<p class="lead">Roll a d20 and add ${signed(r.total)} to hit. Damage is ${damageFor(v.rules, c, w)} ${w.type}. ${reachOf(w)}.</p><${Parts} roll=${r} />
     ${m && html`<p class="mastery"><b>${m.name}.</b> ${m.text}</p>`}
     ${foes.length > 0 && html`<${Select} label="Target" value=${monId} set=${setMon} options=${[['', 'Choose a target'], ...foes.map(f => [f.id, f.name + (f.feet != null ? `, ${f.feet} ft` : '')])]} />`}
     <form onSubmit=${async e => { e.preventDefault(); if (ok && await tryTo(() => act('attack.report', { weaponId: w.id, monId, die: n }), 'Attack sent to the DM.')) setDie(''); }}><input class="die" aria-label="Number on your d20" placeholder="Number on the die" inputmode="numeric" value=${die} onInput=${e => setDie(e.target.value.replace(/\D/g, '').slice(0, 2))} /><button class="main" disabled=${!ok}>Send attack</button></form>
@@ -86,6 +112,7 @@ function Sheet({ v, c, act }) {
     <section><h2>Trackers</h2><${Trackers} c=${c} act=${act} /></section>
     <section><h2>Skills</h2><${RollList} c=${c} rules=${v.rules} kind="skill" ids=${v.rules.skills.map(s => s.id)} /></section>
     <section><h2>Saves</h2><${RollList} c=${c} rules=${v.rules} kind="save" ids=${v.rules.abilities.map(a => a.id)} /></section>
+    ${(c.training ?? trainingOf(c.cls)) && html`<section><h2>Proficiencies</h2><p class="prose">${c.training ?? trainingOf(c.cls)}</p></section>`}
     ${c.text && html`<section><h2>Features and notes</h2><p class="prose">${c.text}</p></section>`}
     <button type="button" class="main" onClick=${() => set(true)}>Edit character</button>
     ${edit && html`<${Dialog} title="Edit character" onClose=${() => set(false)}><${CharEditor} c=${c} rules=${v.rules} act=${act} /></${Dialog}>`}`;

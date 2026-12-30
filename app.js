@@ -6,7 +6,7 @@ import { oldGames, seats, sheets } from './store.js';
 import { Link, call, dm } from './link.js';
 import { DM } from './dm.js';
 import { Player } from './player.js';
-import { NewCharacter } from './sheet.js';
+import { NewCharacter } from './create.js';
 import { sampleTable } from './sample.js';
 
 const linkTo = code => location.origin + location.pathname + '#' + code;
