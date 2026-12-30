@@ -2,7 +2,7 @@
 import { html, useState, useEffect, useRef, Field, Input, Select, Check, Chips, Sure, Dialog, Fold, Tabs, Bar, HpEdit, tryTo, toast, flip, signed, today, niceDate, ago, TARGETS } from './ui.js';
 import { rollFor, armorClass, healthWord } from './engine.js';
 import { HOUSE, MASTERIES } from './rules.js';
-import { Scores, RollList, Trackers, Conditions, WeaponLines, WeaponEditor, blankWeapon, ItemForm, blankItem, CharEditor } from './sheet.js';
+import { Scores, RollList, Trackers, Conditions, WeaponLines, WeaponEditor, OwnWeapon, blankWeapon, ItemForm, blankItem, CharEditor } from './sheet.js';
 import { NewCharacter } from './create.js';
 import { showCode, randomToken } from './crypto.js';
 import { audio } from './store.js';
@@ -110,7 +110,7 @@ function PartyMember({ c, v, act }) {
     <${Fold} title="Trackers"><${Trackers} c=${c} act=${act} /></${Fold}>
     <div class="buttons"><button type="button" onClick=${() => setEdit(true)}>Edit character</button><${Sure} onYes=${() => tryTo(() => act('char.release', { charId: c.id }), `${c.name} can now be picked on another phone.`)}>Move to another phone</${Sure}><${Sure} onYes=${() => tryTo(() => act('char.remove', { charId: c.id }))}>Delete character</${Sure}></div>
     ${give && html`<${ItemForm} title=${'Give ' + c.name + ' an item'} verb="Give item" rules=${v.rules} item=${blankItem} close=${() => setGive(false)} onSave=${async x => { if (await tryTo(() => act('item.give', { charId: c.id, item: x }), 'Item given.')) setGive(false); }} />`}
-    ${wpn && html`<${WeaponEditor} c=${c} rules=${v.rules} act=${act} w=${wpn} close=${() => setWpn(null)} />`}
+    ${wpn && (wpn.id || wpn.byHand ? html`<${WeaponEditor} c=${c} rules=${v.rules} act=${act} w=${wpn} close=${() => setWpn(null)} />` : html`<${OwnWeapon} c=${c} rules=${v.rules} act=${act} w=${wpn} close=${() => setWpn(null)} byHand=${() => setWpn({ ...wpn, byHand: true })} />`)}
     ${edit && html`<${Dialog} title=${'Edit ' + c.name} onClose=${() => setEdit(false)}><${CharEditor} c=${c} rules=${v.rules} act=${act} /></${Dialog}>`}</${Fold}>`;
 }
 

@@ -18,7 +18,7 @@ const targetOk = t => (typeof t === 'string' && /^(all|attack|damage|save|check|
 const cleanWeapon = w => ({
   id: okId(w.id), name: need(w.name, 'The weapon'), damage: str(w.damage, 20), type: str(w.type, 20),
   ability: str(w.ability, 24) || 'str', props: str(w.props, 120), range: str(w.range, 20),
-  mastery: str(w.mastery, 24), base: str(w.base, 80), look: str(w.look, 300), prof: w.prof !== false, bonus: int(w.bonus, -20, 20),
+  mastery: str(w.mastery, 24), base: str(w.base, 80), skin: str(w.skin, 80), look: str(w.look, 300), prof: w.prof !== false, bonus: int(w.bonus, -20, 20),
 });
 const cleanItem = i => ({
   id: okId(i.id), name: need(i.name, 'The item'), qty: int(i.qty, 1, 9999, 1), text: str(i.text, 400),
@@ -27,6 +27,7 @@ const cleanItem = i => ({
 });
 const cleanResource = r => { const max = int(r.max, 1, 99, 1); return { id: okId(r.id), name: need(r.name, 'The tracker'), max, used: int(r.used, 0, max), reset: ['short', 'long', 'turn'].includes(r.reset) ? r.reset : 'long' }; };
 
+const cleanOption = o => ({ id: okId(o.id), name: need(o.name, 'The option'), cost: str(o.cost, 24) || 'action', text: str(o.text, 400) });
 const cleanArmor = x => ({ id: okId(x.id), name: need(x.name, 'The armor'), base: int(x.base, 0, 40, 10), dex: ['two', 'none'].includes(x.dex) ? x.dex : 'all', plus: str(x.plus, 24) });
 // What a character is wearing: an armor's id, a shield, and a bonus of their own.
 const cleanWorn = x => ({ id: okId(x.id), shield: !!x.shield, bonus: int(x.bonus, -20, 40) });
@@ -52,7 +53,7 @@ export function cleanRules(r) {
 
 export function newCharacter(rules, c = {}) {
   const x = { id: uid(), name: '', player: '', cls: '', level: 1, ac: 10, hp: 10, maxHp: 10, temp: 0, speed: 30, prof: null, initBonus: 0,
-    abilities: {}, saves: {}, skills: {}, skillBonus: {}, weapons: [], items: [], resources: [], conditions: [], gold: 0, text: '', used: {} };
+    abilities: {}, saves: {}, skills: {}, skillBonus: {}, weapons: [], items: [], resources: [], options: [], conditions: [], gold: 0, text: '', used: {} };
   for (const a of rules.abilities) x.abilities[a.id] = 10;
   patchChar(rules, x, c);
   if (!x.name) fail('Your character needs a name.');
@@ -60,6 +61,7 @@ export function newCharacter(rules, c = {}) {
   for (const w of [].concat(c.weapons || []).slice(0, 30)) upsert(x.weapons, cleanWeapon(w), 30);
   for (const i of [].concat(c.items || []).slice(0, 200)) upsert(x.items, cleanItem(i), 200);
   for (const r of [].concat(c.resources || []).slice(0, 40)) upsert(x.resources, cleanResource(r), 40);
+  for (const o of [].concat(c.options || []).slice(0, 40)) upsert(x.options, cleanOption(o), 40);
   return x;
 }
 function patchChar(rules, c, p) {
@@ -298,6 +300,11 @@ const PLAYER = {
   },
   'resource.set': (t, a, c) => upsert(c.resources, cleanResource(a.resource || {}), 40),
   'resource.remove': (t, a, c) => { c.resources = c.resources.filter(r => r.id !== a.id); },
+  'option.set': (t, a, c) => upsert(c.options ||= [], cleanOption(a.option || {}), 40),
+  'option.remove': (t, a, c) => { c.options = (c.options || []).filter(o => o.id !== a.id); },
+  'move.spend': (t, a, c) => { c.used.feet = int((c.used.feet || 0) + int(a.feet, -500, 500), 0, c.speed * (1 + (c.used.dash || 0))); },
+  // Dashing costs an action, or a bonus action for those who can.
+  'move.dash': (t, a, c) => { spend(t, c, a.cost === 'bonus' ? 'bonus' : 'action'); c.used.dash = int((c.used.dash || 0) + 1, 0, 9); },
   'action.set': (t, a, c) => { const x = t.rules.actions.find(y => y.id === a.id) || fail('Unknown action.'); c.used[x.id] = int(a.used, 0, x.max); },
   'distance.set': (t, a, c) => { const m = monOf(t, a.monId); if (a.feet === '' || a.feet == null) delete m.dist[c.id]; else m.dist[c.id] = int(a.feet, 0, 5000); },
   'prompt.answer': (t, a, c) => {

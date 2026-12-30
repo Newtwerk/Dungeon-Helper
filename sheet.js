@@ -2,7 +2,8 @@
 import { html, useState, Field, Input, Select, Check, Chips, Sure, Dialog, Fold, tryTo, flip, signed, Parts, TARGETS } from './ui.js';
 import { rollFor, damageFor, masteryFor, abilityMod, profBonus, healthWord, armorFor, armorList } from './engine.js';
 import { WEAPONS, MASTERIES, CONDITIONS } from './rules.js';
-import { CLASSES, knowsWeapon, knowsArmor, trainingOf } from './classes.js';
+import { skinsFor, findSkins, dress, reachOf } from './skins.js';
+import { knowsWeapon, knowsArmor, trainingOf } from './classes.js';
 
 const TRAINING = [[0, 'Not proficient'], [0.5, 'Half'], [1, 'Proficient'], [2, 'Expertise']];
 
@@ -34,12 +35,12 @@ export function Conditions({ list, onSave }) {
 /* ---------- weapons ---------- */
 export function WeaponLines({ c, rules, w }) {
   const m = masteryFor(rules, c, w);
-  return html`<span class="wname">${w.name}<small>${[w.base && w.base !== w.name && w.base, damageFor(rules, c, w) + ' ' + w.type, w.range && w.range + ' ft', w.props].filter(Boolean).join(', ')}</small></span><b class="big">${signed(rollFor(rules, c, 'attack', w.id).total)}</b>${m && html`<span class="mastery"><b>${m.name}.</b> ${m.text}</span>`}`;
+  return html`<span class="wname">${w.name}<small>${[w.skin && w.skin !== w.name && w.skin, damageFor(rules, c, w) + ' ' + w.type, w.range && w.range + ' ft', w.props].filter(Boolean).join(', ')}</small></span><b class="big">${signed(rollFor(rules, c, 'attack', w.id).total)}</b>${m && html`<span class="mastery"><b>${m.name}.</b> ${m.text}</span>`}`;
 }
 export function WeaponEditor({ c, rules, act, w, close }) {
   const all = [...rules.weapons, ...WEAPONS];
   const [x, set] = useState(w), up = k => v => set(y => ({ ...y, [k]: v }));
-  const pick = name => { const f = all.find(y => y.name === name); if (f) set(y => ({ ...f, base: f.name, look: y.look, id: y.id, prof: knowsWeapon(c.cls, f) ?? y.prof, bonus: y.bonus, key: name })); };
+  const pick = name => { const f = all.find(y => y.name === name); if (f) set(y => ({ ...f, base: f.name, skin: '', look: y.look, id: y.id, prof: knowsWeapon(c, f) ?? y.prof, bonus: y.bonus, key: name })); };
   return html`<${Dialog} title=${w.id ? 'Edit weapon' : 'Add a weapon'} onClose=${close}>
     ${!w.id && html`<${Select} label="Start from" value=${x.key || ''} set=${pick} options=${[['', 'Choose a weapon'], ...all.map(y => [y.name, y.name])]} />`}
     <${Input} label="Name" value=${x.name} set=${up('name')} maxlength="80" />
@@ -50,22 +51,27 @@ export function WeaponEditor({ c, rules, act, w, close }) {
     <${Check} label="Proficient with this weapon" on=${x.prof} set=${up('prof')} />
     <div class="buttons"><button type="button" class="main" onClick=${async () => { if (await tryTo(() => act('weapon.set', { charId: c.id, weapon: x }))) close(); }}>Save weapon</button>${w.id && html`<${Sure} onYes=${async () => { if (await tryTo(() => act('weapon.remove', { charId: c.id, id: w.id }))) close(); }}>Remove</${Sure}>`}</div></${Dialog}>`;
 }
-// A player's own weapon: any name and look they like, with the rules of a weapon their class is trained in.
-export function OwnWeapon({ c, rules, act, w, close }) {
-  const known = [...rules.weapons, ...WEAPONS].filter(y => knowsWeapon(c.cls, y) !== false), was = w.id && (w.base || w.name), match = known.find(y => y.name === was);
-  const [x, set] = useState({ name: w.name, look: w.look || '', bonus: w.bonus || '', base: match ? match.name : '' }), up = k => v => set(y => ({ ...y, [k]: v }));
-  // A weapon the DM set up may not be in the list. It keeps its own rules unless the player picks another.
-  const base = known.find(y => y.name === x.base), rulesOf = base && base !== match ? { ...base, id: w.id, prof: true, base: base.name } : w.id ? { ...w, base: w.base } : null, made = rulesOf && { ...rulesOf, name: x.name.trim() || base?.name || w.name, look: x.look, bonus: x.bonus };
-  const save = () => tryTo(async () => { if (!made) throw new Error('Choose a weapon it works like.'); await act('weapon.set', { charId: c.id, weapon: made }); close(); });
-  const m = made && masteryFor(rules, c, { ...made, bonus: 0 });
+// A weapon picked by theme. The app works out the numbers from what the character is trained with.
+export function OwnWeapon({ c, rules, act, w, close, byHand }) {
+  const all = skinsFor(rules), [skin, setSkin] = useState(null), [find, setFind] = useState(''), [picking, setPicking] = useState(!w.id);
+  const [x, set] = useState({ name: w.id ? w.name : '', look: w.look || '', bonus: w.bonus || '' }), up = k => v => set(y => ({ ...y, [k]: v }));
+  const kind = skin?.name || w.skin || w.name, fresh = skin && dress(c, skin), made = (fresh || w.id) && { ...w, ...fresh, name: x.name.trim() || kind, look: x.look, bonus: x.bonus };
+  const pick = s => { setSkin(s); setPicking(false); setFind(''); };
+  const save = () => tryTo(async () => { await act('weapon.set', { charId: c.id, weapon: made }); close(); });
+  const m = made && masteryFor(rules, c, made), hits = picking ? findSkins(all, find) : [], groups = [...new Set(hits.map(s => s.group))];
   return html`<${Dialog} title=${w.id ? 'Edit weapon' : 'Add your weapon'} onClose=${close}>
-    <${Input} label="What do you call it?" placeholder="Grandfather's cleaver" value=${x.name} set=${up('name')} maxlength="80" />
-    <${Select} label="It works like a" value=${x.base} set=${up('base')} options=${[['', w.id && !match ? 'Keep its current rules' : 'Choose a weapon'], ...known.map(y => [y.name, y.name])]} />
-    <p class="hint">These are the weapons ${CLASSES[c.cls] ? `a ${c.cls} is` : 'your character is'} trained with. If you're trained with another one, your DM can add it from the Party tab.</p>
-    ${made && html`<div class="auto"><p><b>${made.damage} ${made.type}</b>${made.range ? `, range ${made.range} ft` : ''}</p>${made.props && html`<p>${made.props}</p>`}${m && html`<p><b>${m.name}.</b> ${m.text}</p>`}</div>`}
-    <${Input} label="What does it look like?" area value=${x.look} set=${up('look')} maxlength="300" />
-    <${Input} label="Magic bonus, if it has one" placeholder="0" value=${x.bonus} set=${up('bonus')} />
-    <div class="buttons"><button type="button" class="main" onClick=${save}>Save weapon</button>${w.id && html`<${Sure} onYes=${async () => { if (await tryTo(() => act('weapon.remove', { charId: c.id, id: w.id }))) close(); }}>Remove</${Sure}>`}</div></${Dialog}>`;
+    ${picking ? html`<${Input} label="What weapon do you want?" placeholder="Search for katana, revolver, umbrella" value=${find} set=${setFind} maxlength="40" />
+      <div class="skins">${groups.map(g => html`<section key=${g}><h3>${g}</h3><div>${hits.filter(s => s.group === g).map(s => html`<button type="button" key=${s.name} onClick=${() => pick(s)}>${s.name}</button>`)}</div></section>`)}
+        ${!hits.length && html`<p class="hint">That one isn't on the list. Pick the closest thing to it, and you can type your own name next.</p>`}</div>
+      ${byHand && html`<button type="button" class="quiet" onClick=${byHand}>Type the numbers myself</button>`}`
+    : !made ? html`<p class="tip">Your character isn't trained with any weapons, so there are no numbers to use.</p><button type="button" class="quiet" onClick=${() => setPicking(true)}>Pick another weapon</button>`
+    : html`<div class="auto"><p class="kind"><b>${kind}</b><button type="button" class="quiet" onClick=${() => setPicking(true)}>Pick another weapon</button></p>
+        <p><b>${signed(rollFor(rules, { ...c, weapons: [{ ...made, id: 'new', bonus: Number(x.bonus) || 0 }] }, 'attack', 'new').total)}</b> to hit, <b>${damageFor(rules, c, { ...made, bonus: Number(x.bonus) || 0 })} ${made.type}</b></p><p>${reachOf(made)}</p>${made.props && html`<p>${made.props}</p>`}${m && html`<p><b>${m.name}.</b> ${m.text}</p>`}</div>
+      ${fresh && made.base !== kind && html`<p class="hint">Dice and reach come from a ${made.base.toLowerCase()}, the best match your character is trained with.</p>`}
+      <${Input} label="What do you call it?" placeholder=${kind} value=${x.name} set=${up('name')} maxlength="80" />
+      <${Input} label="What does it look like?" area value=${x.look} set=${up('look')} maxlength="300" />
+      <${Input} label="Magic bonus, if it has one" placeholder="0" value=${x.bonus} set=${up('bonus')} />
+      <div class="buttons"><button type="button" class="main" onClick=${save}>Save weapon</button>${w.id && html`<${Sure} onYes=${async () => { if (await tryTo(() => act('weapon.remove', { charId: c.id, id: w.id }))) close(); }}>Remove</${Sure}>`}</div>`}</${Dialog}>`;
 }
 export const blankWeapon = { name: '', damage: '1d6', type: '', ability: 'str', props: '', range: '', mastery: '', prof: true, bonus: 0 };
 

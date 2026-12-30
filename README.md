@@ -19,6 +19,8 @@ For changes to every new game, edit `rules.js`. It holds the standard 2014 5e ru
 | File | What it does |
 | --- | --- |
 | `rules.js`, `classes.js` | The game system as data: rules, weapons, armor, classes, backgrounds |
+| `options.js` | What each class can do with an action, bonus action, reaction and movement, by level |
+| `skins.js` | Weapons to pick by theme, one per line, and how the app matches them to a weapon the character is trained with |
 | `engine.js` | Every change to a game, the maths, and what each person may see |
 | `host.js`, `guest.js` | The DM's side and the player's side of the live link |
 | `crypto.js`, `relay.js`, `store.js` | Encryption, relays, saved data |

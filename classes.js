@@ -2,6 +2,9 @@
 //   skills   [how many to choose, from which]. 'any' means every skill.
 //   weapons  groups ('simple', 'martial') or single weapon names from rules.js, lower case
 //   builds   score priorities for point-buy suggestions, most important first
+import { WEAPONS } from './rules.js';
+
+const NAMES = WEAPONS.map(w => w.name.toLowerCase());
 export const CLASSES = {
   Barbarian: { die: 12, saves: ['str', 'con'], skills: [2, 'animal athletics intimidation nature perception survival'], armor: 'light and medium armor, shields', weapons: ['simple', 'martial'],
     plays: 'You charge in and refuse to fall. Raging makes your hits harder and lets you shrug off much of the damage coming back, so you stand in front and draw attention away from your friends. It is one of the simplest classes to run.', magic: 'None. You can’t cast or concentrate on spells while raging.', builds: [['Hard hitter', 'str con dex wis cha int']] },
@@ -39,8 +42,14 @@ const own = k => (Object.hasOwn(CLASSES, k) ? CLASSES[k] : null);
 const list = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a.at(-1) : a[0]);
 export const weaponText = k => { const w = own(k).weapons; return list(w.map(x => (x === 'simple' || x === 'martial' ? x + ' weapons' : x === 'quarterstaff' ? 'quarterstaffs' : x + 's'))); };
 export const trainingOf = k => { const x = own(k); return x ? `Armor: ${x.armor}.\nWeapons: ${weaponText(k)}.${x.tools ? `\nTools and languages: ${x.tools}.` : ''}` : ''; };
-// Whether a class can use a weapon from the list. null when the class isn't one of these.
-export function knowsWeapon(k, weapon) { const x = own(k); return x && !!weapon.group ? x.weapons.includes(weapon.group) || x.weapons.includes(weapon.name.toLowerCase()) : null; }
+// Whether a character can use a weapon: from their class, or from what their proficiencies say (race, feats, a custom class).
+// null when nothing says which weapons they know.
+export function knowsWeapon(c, weapon) {
+  if (!weapon.group) return null;
+  const x = own(c.cls), text = (c.training || '').toLowerCase(), says = t => new RegExp(`\\b${t}s?\\b`).test(text), name = weapon.name.toLowerCase();
+  if (x?.weapons.includes(weapon.group) || x?.weapons.includes(name) || says(weapon.group + '(?! arts)') || says(name)) return true;
+  return x || says('simple') || says('martial(?! arts)') || NAMES.some(says) ? false : null;
+}
 const WORN = { light: /all|light/, medium: /all|medium/, heavy: /all/ };
 export const knowsArmor = (k, group) => { const x = own(k); return !x || !group || WORN[group].test(x.armor); };
 export const startArmor = k => (k === 'Barbarian' ? 'barbarian' : k === 'Monk' ? 'monk' : 'none');
