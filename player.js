@@ -2,7 +2,8 @@
 import { html, useState, useEffect, useRef, Field, Input, Select, Dialog, Tabs, D20, Bar, Parts, HpEdit, Fold, tryTo, chime, signed, niceDate, ago } from './ui.js';
 import { rollFor, armorClass, damageFor, masteryFor } from './engine.js';
 import { HOUSE, POTION_COST } from './rules.js';
-import { Scores, RollList, Trackers, Conditions, WeaponLines, WeaponEditor, blankWeapon, ItemForm, blankItem, CharEditor } from './sheet.js';
+import { trainingOf } from './classes.js';
+import { ArmorPicker, Scores, RollList, Trackers, Conditions, WeaponLines, OwnWeapon, blankWeapon, ItemForm, blankItem, CharEditor } from './sheet.js';
 
 export function Player({ view: v, act, status }) {
   const [tab, setTab] = useState('fight'), c = v.chars[v.me];
@@ -28,12 +29,14 @@ export function Player({ view: v, act, status }) {
   </div>`;
 }
 function Head({ c, v, act }) {
-  const [on, set] = useState(false);
+  const [on, set] = useState(false), [armor, setArmor] = useState(false);
   return html`<header class="top"><div><h1>${c.name}</h1><p>${[`Level ${c.level} ${c.cls}`.trim(), v.name].join(', ')}</p></div>
     <button type="button" class="hp" onClick=${() => set(true)} aria-label=${`Hit points ${c.hp} of ${c.maxHp}. Change`}><b>${c.hp}</b><span>of ${c.maxHp} HP${c.temp ? ` +${c.temp}` : ''}</span><${Bar} hp=${c.hp} max=${c.maxHp} /></button>
-    <div class="ac"><b>${armorClass(v.rules, c)}</b><span>AC</span></div>
+    <button type="button" class="ac" onClick=${() => setArmor(true)} aria-label=${`Armor class ${armorClass(v.rules, c)}. Change`}><b>${armorClass(v.rules, c)}</b><span>AC</span></button>
+  </header>
+    ${armor && html`<${Dialog} title="Armor class" onClose=${() => setArmor(false)}><${ArmorPicker} c=${c} rules=${v.rules} onSave=${patch => tryTo(() => act('char.update', { patch }))} /></${Dialog}>`}
     ${on && html`<${Dialog} title="Hit points" onClose=${() => set(false)}><p class="huge">${c.hp} <small>of ${c.maxHp}</small></p><${HpEdit} name=${c.name} onChange=${d => tryTo(() => act('hp.change', { delta: d }))} /><${Field} label="Temporary hit points" type="number" value=${c.temp} onSave=${x => tryTo(() => act('char.update', { patch: { temp: x } }))} /><h3>Conditions</h3><${Conditions} list=${c.conditions} onSave=${l => tryTo(() => act('char.update', { patch: { conditions: l } }))} /></${Dialog}>`}
-  </header>`;
+`;
 }
 const YourTurn = ({ v, go }) => html`<${Dialog} title="Your turn!" cls="yourturn"><p>Round ${v.combat.round}</p><button type="button" class="main" onClick=${go}>Start my turn</button></${Dialog}>`;
 
@@ -66,12 +69,12 @@ function Fight({ v, c, act }) {
     <section><h2>Weapons</h2>${c.weapons.length ? html`<ul class="list">${c.weapons.map(w => html`<li key=${w.id}><button type="button" class="weapon" onClick=${() => setAtk(w.id)}><${WeaponLines} c=${c} rules=${v.rules} w=${w} /></button></li>`)}</ul>` : html`<p class="hint">Add your weapons to see what to add to each attack.</p>`}<button type="button" class="quiet" onClick=${() => setEdit(blankWeapon)}>Add a weapon</button></section>
     ${combat.phase !== 'off' && html`<section><h2>Turn order</h2><ol class="order">${combat.entries.map(e => html`<li key=${e.id} aria-current=${e.id === combat.turn ? 'true' : undefined} class=${v.monsters[e.id]?.down ? 'down' : ''}><span>${(v.chars[e.id] || v.monsters[e.id])?.name}${e.id === v.me ? ' (you)' : ''}</span><b>${e.type === 'char' ? e.init ?? '…' : ''}</b></li>`)}</ol></section>`}
     ${atk && c.weapons.some(w => w.id === atk) && html`<${Attack} v=${v} c=${c} act=${act} w=${c.weapons.find(w => w.id === atk)} close=${() => setAtk(null)} edit=${w => { setAtk(null); setEdit(w); }} />`}
-    ${edit && html`<${WeaponEditor} c=${c} rules=${v.rules} act=${act} w=${edit} close=${() => setEdit(null)} />`}`;
+    ${edit && html`<${OwnWeapon} c=${c} rules=${v.rules} act=${act} w=${edit} close=${() => setEdit(null)} />`}`;
 }
 function Attack({ v, c, act, w, close, edit }) {
   const foes = Object.values(v.monsters).filter(m => !m.down), [monId, setMon] = useState(foes.length === 1 ? foes[0].id : ''), [die, setDie] = useState(''), [dmg, setDmg] = useState('');
   const r = rollFor(v.rules, c, 'attack', w.id), n = parseInt(die, 10), ok = n >= 1 && n <= 20, m = masteryFor(v.rules, c, w);
-  return html`<${Dialog} title=${w.name} onClose=${close} cls="ask"><${D20}><b>${ok ? n + r.total : signed(r.total)}</b></${D20}><p class="lead">Roll a d20 and add ${signed(r.total)} to hit. Damage is ${damageFor(v.rules, c, w)} ${w.type}.</p><${Parts} roll=${r} />
+  return html`<${Dialog} title=${w.name} onClose=${close} cls="ask"><${D20}><b>${ok ? n + r.total : signed(r.total)}</b></${D20}>${w.look && html`<p class="hint">${w.look}</p>`}<p class="lead">Roll a d20 and add ${signed(r.total)} to hit. Damage is ${damageFor(v.rules, c, w)} ${w.type}.</p><${Parts} roll=${r} />
     ${m && html`<p class="mastery"><b>${m.name}.</b> ${m.text}</p>`}
     ${foes.length > 0 && html`<${Select} label="Target" value=${monId} set=${setMon} options=${[['', 'Choose a target'], ...foes.map(f => [f.id, f.name + (f.feet != null ? `, ${f.feet} ft` : '')])]} />`}
     <form onSubmit=${async e => { e.preventDefault(); if (ok && await tryTo(() => act('attack.report', { weaponId: w.id, monId, die: n }), 'Attack sent to the DM.')) setDie(''); }}><input class="die" aria-label="Number on your d20" placeholder="Number on the die" inputmode="numeric" value=${die} onInput=${e => setDie(e.target.value.replace(/\D/g, '').slice(0, 2))} /><button class="main" disabled=${!ok}>Send attack</button></form>
@@ -86,6 +89,7 @@ function Sheet({ v, c, act }) {
     <section><h2>Trackers</h2><${Trackers} c=${c} act=${act} /></section>
     <section><h2>Skills</h2><${RollList} c=${c} rules=${v.rules} kind="skill" ids=${v.rules.skills.map(s => s.id)} /></section>
     <section><h2>Saves</h2><${RollList} c=${c} rules=${v.rules} kind="save" ids=${v.rules.abilities.map(a => a.id)} /></section>
+    ${(c.training ?? trainingOf(c.cls)) && html`<section><h2>Proficiencies</h2><p class="prose">${c.training ?? trainingOf(c.cls)}</p></section>`}
     ${c.text && html`<section><h2>Features and notes</h2><p class="prose">${c.text}</p></section>`}
     <button type="button" class="main" onClick=${() => set(true)}>Edit character</button>
     ${edit && html`<${Dialog} title="Edit character" onClose=${() => set(false)}><${CharEditor} c=${c} rules=${v.rules} act=${act} /></${Dialog}>`}`;

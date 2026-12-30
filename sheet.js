@@ -1,7 +1,8 @@
 // The character sheet: used by players for themselves and by the DM for anyone.
-import { html, useState, Field, Input, Select, Check, Chips, Sure, Dialog, Fold, tryTo, flip, signed, TARGETS } from './ui.js';
-import { rollFor, damageFor, masteryFor, abilityMod, profBonus, healthWord } from './engine.js';
-import { WEAPONS, MASTERIES, CLASSES, CONDITIONS } from './rules.js';
+import { html, useState, Field, Input, Select, Check, Chips, Sure, Dialog, Fold, tryTo, flip, signed, Parts, TARGETS } from './ui.js';
+import { rollFor, damageFor, masteryFor, abilityMod, profBonus, healthWord, armorFor, armorList } from './engine.js';
+import { WEAPONS, MASTERIES, CONDITIONS } from './rules.js';
+import { CLASSES, knowsWeapon, knowsArmor, trainingOf } from './classes.js';
 
 const TRAINING = [[0, 'Not proficient'], [0.5, 'Half'], [1, 'Proficient'], [2, 'Expertise']];
 
@@ -33,21 +34,38 @@ export function Conditions({ list, onSave }) {
 /* ---------- weapons ---------- */
 export function WeaponLines({ c, rules, w }) {
   const m = masteryFor(rules, c, w);
-  return html`<span class="wname">${w.name}<small>${[damageFor(rules, c, w) + ' ' + w.type, w.range && w.range + ' ft', w.props].filter(Boolean).join(', ')}</small></span><b class="big">${signed(rollFor(rules, c, 'attack', w.id).total)}</b>${m && html`<span class="mastery"><b>${m.name}.</b> ${m.text}</span>`}`;
+  return html`<span class="wname">${w.name}<small>${[w.base && w.base !== w.name && w.base, damageFor(rules, c, w) + ' ' + w.type, w.range && w.range + ' ft', w.props].filter(Boolean).join(', ')}</small></span><b class="big">${signed(rollFor(rules, c, 'attack', w.id).total)}</b>${m && html`<span class="mastery"><b>${m.name}.</b> ${m.text}</span>`}`;
 }
 export function WeaponEditor({ c, rules, act, w, close }) {
   const all = [...rules.weapons, ...WEAPONS];
   const [x, set] = useState(w), up = k => v => set(y => ({ ...y, [k]: v }));
-  const pick = name => { const f = all.find(y => y.name === name); if (f) set(y => ({ ...f, id: y.id, prof: y.prof, bonus: y.bonus, key: name })); };
+  const pick = name => { const f = all.find(y => y.name === name); if (f) set(y => ({ ...f, base: f.name, look: y.look, id: y.id, prof: knowsWeapon(c.cls, f) ?? y.prof, bonus: y.bonus, key: name })); };
   return html`<${Dialog} title=${w.id ? 'Edit weapon' : 'Add a weapon'} onClose=${close}>
     ${!w.id && html`<${Select} label="Start from" value=${x.key || ''} set=${pick} options=${[['', 'Choose a weapon'], ...all.map(y => [y.name, y.name])]} />`}
     <${Input} label="Name" value=${x.name} set=${up('name')} maxlength="80" />
     <div class="row"><${Input} label="Damage" value=${x.damage} set=${up('damage')} placeholder="1d8" /><${Input} label="Type" value=${x.type} set=${up('type')} placeholder="slashing" /></div>
     <div class="row"><${Select} label="Uses" value=${x.ability} set=${up('ability')} options=${[['finesse', 'Best of Str or Dex'], ...rules.abilities.map(a => [a.id, a.name])]} /><${Input} label="Magic bonus" type="number" value=${x.bonus} set=${up('bonus')} /></div>
     <div class="row"><${Select} label="Mastery" value=${x.mastery} set=${up('mastery')} options=${[['', 'None'], ...rules.masteries.map(m => [m.id, m.name]), ...MASTERIES.map(m => [m.id, m.name])]} /><${Input} label="Range" value=${x.range} set=${up('range')} placeholder="80/320" /></div>
-    <${Input} label="Properties" value=${x.props} set=${up('props')} />
+    <${Input} label="Properties" value=${x.props} set=${up('props')} /><${Input} label="What does it look like?" area value=${x.look} set=${up('look')} maxlength="300" />
     <${Check} label="Proficient with this weapon" on=${x.prof} set=${up('prof')} />
     <div class="buttons"><button type="button" class="main" onClick=${async () => { if (await tryTo(() => act('weapon.set', { charId: c.id, weapon: x }))) close(); }}>Save weapon</button>${w.id && html`<${Sure} onYes=${async () => { if (await tryTo(() => act('weapon.remove', { charId: c.id, id: w.id }))) close(); }}>Remove</${Sure}>`}</div></${Dialog}>`;
+}
+// A player's own weapon: any name and look they like, with the rules of a weapon their class is trained in.
+export function OwnWeapon({ c, rules, act, w, close }) {
+  const known = [...rules.weapons, ...WEAPONS].filter(y => knowsWeapon(c.cls, y) !== false), was = w.id && (w.base || w.name), match = known.find(y => y.name === was);
+  const [x, set] = useState({ name: w.name, look: w.look || '', bonus: w.bonus || '', base: match ? match.name : '' }), up = k => v => set(y => ({ ...y, [k]: v }));
+  // A weapon the DM set up may not be in the list. It keeps its own rules unless the player picks another.
+  const base = known.find(y => y.name === x.base), rulesOf = base && base !== match ? { ...base, id: w.id, prof: true, base: base.name } : w.id ? { ...w, base: w.base } : null, made = rulesOf && { ...rulesOf, name: x.name.trim() || base?.name || w.name, look: x.look, bonus: x.bonus };
+  const save = () => tryTo(async () => { if (!made) throw new Error('Choose a weapon it works like.'); await act('weapon.set', { charId: c.id, weapon: made }); close(); });
+  const m = made && masteryFor(rules, c, { ...made, bonus: 0 });
+  return html`<${Dialog} title=${w.id ? 'Edit weapon' : 'Add your weapon'} onClose=${close}>
+    <${Input} label="What do you call it?" placeholder="Grandfather's cleaver" value=${x.name} set=${up('name')} maxlength="80" />
+    <${Select} label="It works like a" value=${x.base} set=${up('base')} options=${[['', w.id && !match ? 'Keep its current rules' : 'Choose a weapon'], ...known.map(y => [y.name, y.name])]} />
+    <p class="hint">These are the weapons ${CLASSES[c.cls] ? `a ${c.cls} is` : 'your character is'} trained with. If you're trained with another one, your DM can add it from the Party tab.</p>
+    ${made && html`<div class="auto"><p><b>${made.damage} ${made.type}</b>${made.range ? `, range ${made.range} ft` : ''}</p>${made.props && html`<p>${made.props}</p>`}${m && html`<p><b>${m.name}.</b> ${m.text}</p>`}</div>`}
+    <${Input} label="What does it look like?" area value=${x.look} set=${up('look')} maxlength="300" />
+    <${Input} label="Magic bonus, if it has one" placeholder="0" value=${x.bonus} set=${up('bonus')} />
+    <div class="buttons"><button type="button" class="main" onClick=${save}>Save weapon</button>${w.id && html`<${Sure} onYes=${async () => { if (await tryTo(() => act('weapon.remove', { charId: c.id, id: w.id }))) close(); }}>Remove</${Sure}>`}</div></${Dialog}>`;
 }
 export const blankWeapon = { name: '', damage: '1d6', type: '', ability: 'str', props: '', range: '', mastery: '', prof: true, bonus: 0 };
 
@@ -64,34 +82,32 @@ export function ItemForm({ rules, item, onSave, onRemove, close, title, verb = '
     <div class="buttons"><button type="button" class="main" onClick=${() => onSave(x)}>${verb}</button>${onRemove && html`<${Sure} onYes=${onRemove}>Remove</${Sure}>`}</div></${Dialog}>`;
 }
 
+/* ---------- armor ---------- */
+// onSave gets a patch: {armor} for worked-out armor class, or {armor: null, ac} for a fixed number.
+export function ArmorPicker({ c, rules, onSave }) {
+  const w = c.armor, all = armorList(rules), a = w && all.find(x => x.id === w.id), ac = armorFor(rules, c), up = p => onSave({ armor: { id: 'none', shield: false, bonus: 0, ...w, ...p } });
+  return html`<div class="armor"><p class="huge">${ac.total}</p><${Parts} roll=${ac} plain />
+    <${Select} label="Wearing" value=${w ? (a ? w.id : 'none') : 'fixed'} set=${id => (id === 'fixed' ? onSave({ armor: null, ac: ac.total }) : up({ id }))} options=${[...all.map(x => [x.id, x.name]), ['fixed', 'Type my own number']]} />
+    ${w ? html`${!a?.noShield && html`<${Check} label="Carrying a shield, +2" on=${w.shield} set=${v => up({ shield: v })} />`}<${Field} label="Extra bonus, for magic or homebrew" type="number" placeholder="0" value=${w.bonus || ''} onSave=${v => up({ bonus: v })} />`
+      : html`<${Field} label="Armor class" type="number" value=${c.ac} onSave=${v => onSave({ ac: v })} />`}
+    ${a && !knowsArmor(c.cls, a.group) && html`<p class="tip">The ${c.cls} class isn't trained in ${a.group} armor.</p>`}
+    ${a?.str && (c.abilities.str || 10) < a.str && html`<p class="hint">Needs Strength ${a.str}, or you move 10 ft slower.</p>`}${a?.noisy && html`<p class="hint">You have disadvantage on Stealth checks in this armor.</p>`}</div>`;
+}
+
 /* ---------- the editor ---------- */
 export function CharEditor({ c, rules, act }) {
   const save = patch => tryTo(() => act('char.update', { charId: c.id, patch }));
   const num = (k, label) => html`<${Field} label=${label} type="number" value=${c[k]} onSave=${v => save({ [k]: v })} />`;
   return html`<div class="row"><${Field} label="Character" value=${c.name} onSave=${v => save({ name: v })} maxlength="40" /><${Field} label="Player" value=${c.player} onSave=${v => save({ player: v })} maxlength="40" /></div>
     <div class="row"><${Field} label="Class" value=${c.cls} onSave=${v => save({ cls: v })} maxlength="40" />${num('level', 'Level')}</div>
-    <div class="row three">${num('maxHp', 'Max hit points')}${num('ac', 'Armor class')}${num('speed', 'Speed (ft)')}</div>
-    <div class="row three">${num('temp', 'Temporary HP')}<${Field} label=${'Proficiency'} type="number" value=${c.prof} placeholder=${signed(profBonus({ prof: rules.prof }, { ...c, prof: null }))} onSave=${v => save({ prof: v })} />${num('initBonus', 'Initiative bonus')}</div>
+    <div class="row three">${num('maxHp', 'Max hit points')}${num('temp', 'Temporary HP')}${num('speed', 'Speed (ft)')}</div>
+    <div class="row"><${Field} label=${'Proficiency'} type="number" value=${c.prof} placeholder=${signed(profBonus({ prof: rules.prof }, { ...c, prof: null }))} onSave=${v => save({ prof: v })} />${num('initBonus', 'Initiative bonus')}</div>
+    <h3>Armor class</h3><${ArmorPicker} c=${c} rules=${rules} onSave=${save} />
     <h3>Ability scores and saves</h3>
     <ul class="editrows">${rules.abilities.map(a => html`<li key=${a.id}><span>${a.name}</span><${Field} hideLabel label=${a.name + ' score'} type="number" value=${c.abilities[a.id] ?? 10} onSave=${v => save({ abilities: { [a.id]: v } })} /><${Check} label="Save" on=${!!c.saves[a.id]} set=${v => save({ saves: { [a.id]: v } })} /></li>`)}</ul>
     <h3>Skills</h3>
     <ul class="editrows">${rules.skills.map(s => html`<li key=${s.id}><span>${s.name}</span><select aria-label=${s.name + ' training'} value=${c.skills[s.id] || 0} onChange=${e => save({ skills: { [s.id]: Number(e.target.value) } })}>${TRAINING.map(([v, t]) => html`<option value=${v} selected=${v === (c.skills[s.id] || 0)}>${t}</option>`)}</select><${Field} hideLabel label=${s.name + ' extra bonus'} type="number" placeholder="+0" value=${c.skillBonus[s.id] || ''} onSave=${v => save({ skillBonus: { [s.id]: v } })} /></li>`)}</ul>
+    <${Field} label="Armor, weapon and tool proficiencies" area value=${c.training ?? trainingOf(c.cls)} onSave=${v => save({ training: v })} />
     <${Field} label="Features, spells and notes" area value=${c.text} onSave=${v => save({ text: v })} />`;
-}
-export function NewCharacter({ rules, onMake, close }) {
-  const [x, set] = useState({ name: '', player: '', cls: 'Fighter', level: 1, ac: 10, abilities: Object.fromEntries(rules.abilities.map(a => [a.id, 10])), skills: {} });
-  const up = k => v => set(y => ({ ...y, [k]: v }));
-  const con = Math.floor(((parseInt(x.abilities.con, 10) || 10) - 10) / 2), die = CLASSES[x.cls]?.[0] || 8, lvl = Math.max(1, parseInt(x.level, 10) || 1);
-  const guess = Math.max(1, die + con + (lvl - 1) * Math.max(1, die / 2 + 1 + con));
-  const make = () => { const hp = parseInt(x.maxHp, 10) || guess; onMake({ ...x, maxHp: hp, hp, saves: Object.fromEntries((CLASSES[x.cls] || []).slice(1).map(a => [a, true])) }); };
-  return html`<${Dialog} title="New character" onClose=${close}>
-    <div class="row"><${Input} label="Character name" value=${x.name} set=${up('name')} maxlength="40" /><${Input} label="Player" value=${x.player} set=${up('player')} maxlength="40" /></div>
-    <label class="field"><span>Class</span><input list="classes" value=${x.cls} onFocus=${e => e.target.select()} onInput=${e => up('cls')(e.target.value)} /><datalist id="classes">${Object.keys(CLASSES).map(k => html`<option value=${k} />`)}</datalist></label>
-    <div class="row three"><${Input} label="Level" type="number" value=${x.level} set=${up('level')} /><${Input} label="Hit points" type="number" placeholder=${guess} value=${x.maxHp ?? ''} set=${up('maxHp')} /><${Input} label="Armor class" type="number" value=${x.ac} set=${up('ac')} /></div>
-    <div class="row three">${rules.abilities.map(a => html`<${Input} key=${a.id} label=${a.name} type="number" value=${x.abilities[a.id]} set=${v => set(y => ({ ...y, abilities: { ...y.abilities, [a.id]: v } }))} />`)}</div>
-    <h3>Skills you're proficient in</h3>
-    <${Chips} label="Skill proficiencies" options=${rules.skills.map(s => [s.id, s.name])} value=${Object.keys(x.skills).filter(k => x.skills[k])} toggle=${v => set(y => ({ ...y, skills: { ...y.skills, [v]: y.skills[v] ? 0 : 1 } }))} />
-    <p class="hint">Saves come from your class. You can change everything later, and add weapons and items.</p>
-    <div class="buttons"><button type="button" class="main" onClick=${make}>Create character</button></div></${Dialog}>`;
 }
 export { healthWord };

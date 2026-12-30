@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newTable, addChar, apply, viewFor, rollFor, masteryFor, damageFor, cleanRules } from '../engine.js';
-import { WEAPONS } from '../rules.js';
+import { newTable, addChar, apply, viewFor, rollFor, masteryFor, damageFor, cleanRules, armorClass, armorFor } from '../engine.js';
+import { WEAPONS, STANDARD } from '../rules.js';
+import { CLASSES, BACKGROUNDS, knowsWeapon, trainingOf } from '../classes.js';
+import { spent, suggest, advice } from '../points.js';
 
 const dm = { role: 'dm' }, wpn = n => WEAPONS.find(w => w.name === n);
 function setup() {
@@ -87,4 +89,39 @@ test('taking and giving items', () => {
   t = apply(t, dm, 'item.take', { charId: j, itemId: i.id, qty: 1 }); assert.equal(t.chars[j].items[0].qty, 2);
   t = apply(t, dm, 'item.take', { charId: j, itemId: i.id }); assert.equal(t.chars[j].items.length, 1);
   t = apply(t, dm, 'item.give', { charId: j, item: { name: 'Rope' } }); assert.equal(t.notes.at(-1).text, 'You received Rope.');
+});
+test('point buy: suggestions spend exactly 27, and advice only offers buys that help', () => {
+  for (const [cls, { builds }] of Object.entries(CLASSES)) for (const [, o] of builds) { const x = suggest(o.split(' ')); assert.equal(Object.keys(x).length, 6, cls); assert.equal(spent(Object.values(x)), 27, cls); }
+  const s = { str: 8, dex: 15, con: 13 }, order = ['dex', 'con', 'str'];
+  assert.deepEqual(advice({ scores: s, bonus: {}, order, left: 2 }), { id: 'con', up: 14, cost: 2, mod: 2 });
+  assert.deepEqual(advice({ scores: s, bonus: { con: 1 }, order, left: 1 }), { left: 1 });
+});
+test('a rolled character is marked for the DM', () => {
+  const t = newTable({}); assert.equal(addChar(t, { name: 'A', rolled: true }).rolled, true); assert.equal('rolled' in addChar(t, { name: 'B' }), false);
+});
+test('class data names real skills, saves and weapons', () => {
+  const skills = STANDARD.skills.map(s => s.id), names = WEAPONS.map(w => w.name.toLowerCase());
+  assert.equal(Object.keys(CLASSES).length, 12); assert.equal(WEAPONS.filter(w => w.group === 'simple').at(-1).name, 'Sling');
+  for (const [k, c] of Object.entries(CLASSES)) {
+    if (c.skills[1] !== 'any') for (const s of c.skills[1].split(' ')) assert.ok(skills.includes(s), k + s);
+    for (const w of c.weapons) assert.ok(['simple', 'martial'].includes(w) || names.includes(w), k + w);
+    assert.equal(c.saves.length, 2); for (const f of ['plays', 'magic', 'armor']) assert.ok(c[f], k + f);
+  }
+  for (const b of Object.values(BACKGROUNDS)) { assert.equal(b.split(' ').length, 2); for (const s of b.split(' ')) assert.ok(skills.includes(s), s); }
+});
+test('weapon proficiency follows the class', () => {
+  assert.equal(knowsWeapon('Rogue', wpn('Rapier')), true); assert.equal(knowsWeapon('Rogue', wpn('Greataxe')), false); assert.equal(knowsWeapon('Wizard', wpn('Mace')), false);
+  assert.equal(knowsWeapon('Fighter', wpn('Maul')), true); assert.equal(knowsWeapon('Witch Hunter', wpn('Maul')), null); assert.equal(trainingOf('constructor'), '');
+});
+test('armor class follows Dexterity, armor, shield, items and homebrew', () => {
+  const t = newTable({}), c = addChar(t, { name: 'A', armor: { id: 'none' }, abilities: { dex: 16, con: 14, wis: 14 } }), ac = armor => armorClass(t.rules, { ...c, armor: { shield: false, bonus: 0, ...armor } });
+  assert.equal(ac({ id: 'none' }), 13); assert.equal(ac({ id: 'studded' }), 15); assert.equal(ac({ id: 'scale' }), 16); assert.equal(ac({ id: 'plate', shield: true }), 20); assert.equal(ac({ id: 'barbarian' }), 15); assert.equal(ac({ id: 'monk', shield: true }), 15); assert.equal(ac({ id: 'leather', bonus: 3 }), 17); assert.equal(ac({ id: 'gone' }), 13);
+  let u = apply(t, dm, 'rules.set', { list: 'armors', entry: { name: 'Bone', base: 9, dex: 'none', plus: 'con' } });
+  u = apply(u, { role: 'player', charId: c.id }, 'char.update', { patch: { armor: { id: u.rules.armors[0].id } } }); assert.equal(armorClass(u.rules, u.chars[c.id]), 11);
+  u = apply(u, dm, 'item.give', { charId: c.id, item: { name: 'Ring', target: 'ac', value: 1, worn: true } }); assert.equal(armorClass(u.rules, u.chars[c.id]), 12);
+  u = apply(u, dm, 'char.update', { charId: c.id, patch: { armor: null, ac: 21 } }); assert.equal(armorClass(u.rules, u.chars[c.id]), 22);
+});
+test('games saved before armor and background rules still open', () => {
+  const t = newTable({}); delete t.rules.armors; delete t.rules.backgroundSkills; const c = addChar(t, { name: 'Old', ac: 17 }); delete c.armor; delete c.training;
+  assert.deepEqual(armorFor(t.rules, c), { total: 17, parts: [['Set by hand', 17]] }); assert.equal(apply(t, dm, 'rules.set', { list: 'armors', entry: { name: 'X' } }).rules.armors.length, 1);
 });

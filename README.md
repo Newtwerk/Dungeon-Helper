@@ -18,11 +18,11 @@ For changes to every new game, edit `rules.js`. It holds the standard 2014 5e ru
 
 | File | What it does |
 | --- | --- |
-| `rules.js` | The game system as data |
+| `rules.js`, `classes.js` | The game system as data: rules, weapons, armor, classes, backgrounds |
 | `engine.js` | Every change to a game, the maths, and what each person may see |
 | `host.js`, `guest.js` | The DM's side and the player's side of the live link |
 | `crypto.js`, `relay.js`, `store.js` | Encryption, relays, saved data |
-| `dm.js`, `player.js`, `sheet.js`, `ui.js`, `app.js` | The screens |
+| `dm.js`, `player.js`, `sheet.js`, `create.js`, `ui.js`, `app.js` | The screens |
 
 ## Tests
 

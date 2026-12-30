@@ -7,7 +7,7 @@ import { Host } from './host.js';
 import { Guest } from './guest.js';
 import { DM } from './dm.js';
 import { Player } from './player.js';
-import { NewCharacter } from './sheet.js';
+import { NewCharacter } from './create.js';
 import { sampleTable } from './sample.js';
 
 const linkTo = code => location.origin + location.pathname + '#' + code;

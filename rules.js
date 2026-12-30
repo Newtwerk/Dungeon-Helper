@@ -3,6 +3,7 @@
 //             own copy, which the DM changes on the Rules tab.
 //   HOUSE     permanent house rules. They apply in every game and can't be switched off there.
 //   WEAPONS   2014 5e weapon stats, each with its 2024 5e mastery.
+// Classes and backgrounds are in classes.js.
 
 export const STANDARD = {
   abilities: [
@@ -26,9 +27,11 @@ export const STANDARD = {
   mods: [],       // {id,label,target,value}: a bonus or penalty for the whole party
   texts: [],      // {id,title,text}: rules in words, shown to every player
   weapons: [],    // extra weapons, same shape as WEAPONS
+  armors: [],     // extra armor, same shape as ARMORS
   masteries: [],  // extra masteries {id,name,text}
   prof: 'standard',        // standard | none
   monsterHealth: 'words',  // words | exact | hidden
+  backgroundSkills: '2',   // how many skills a new character gets from a background, '0' to '6'
 };
 
 export const HOUSE = [
@@ -84,16 +87,33 @@ Whip|1d4|slashing|finesse|Finesse, reach||slow
 Blowgun|1|piercing|dex|Loading|25/100|vex
 Hand crossbow|1d6|piercing|dex|Light, loading|30/120|vex
 Heavy crossbow|1d10|piercing|dex|Heavy, loading, two-handed|100/400|push
-Longbow|1d8|piercing|dex|Heavy, two-handed|150/600|slow`.split('\n').map(l => {
+Longbow|1d8|piercing|dex|Heavy, two-handed|150/600|slow`.split('\n').map((l, i) => {
   const [name, damage, type, ability, props, range, mastery] = l.split('|');
-  return { name, damage, type, ability, props, range, mastery };
+  return { name, damage, type, ability, props, range, mastery, group: i < 14 ? 'simple' : 'martial' };
 });
 
-// Class: hit die, saving throw proficiencies
-export const CLASSES = {
-  Barbarian: [12, 'str', 'con'], Bard: [8, 'dex', 'cha'], Cleric: [8, 'wis', 'cha'], Druid: [8, 'int', 'wis'],
-  Fighter: [10, 'str', 'con'], Monk: [8, 'str', 'dex'], Paladin: [10, 'wis', 'cha'], Ranger: [10, 'str', 'dex'],
-  Rogue: [8, 'dex', 'int'], Sorcerer: [6, 'con', 'cha'], Warlock: [8, 'wis', 'cha'], Wizard: [6, 'int', 'wis'],
-};
+// Armor class = base + Dexterity (dex: 'all', 'two' for at most +2, or 'none') + the ability in plus, if any.
+export const ARMORS = [
+  { id: 'none', name: 'No armor', base: 10, dex: 'all' },
+  { id: 'padded', name: 'Padded', base: 11, dex: 'all', group: 'light', noisy: true },
+  { id: 'leather', name: 'Leather', base: 11, dex: 'all', group: 'light' },
+  { id: 'studded', name: 'Studded leather', base: 12, dex: 'all', group: 'light' },
+  { id: 'hide', name: 'Hide', base: 12, dex: 'two', group: 'medium' },
+  { id: 'chainshirt', name: 'Chain shirt', base: 13, dex: 'two', group: 'medium' },
+  { id: 'scale', name: 'Scale mail', base: 14, dex: 'two', group: 'medium', noisy: true },
+  { id: 'breastplate', name: 'Breastplate', base: 14, dex: 'two', group: 'medium' },
+  { id: 'halfplate', name: 'Half plate', base: 15, dex: 'two', group: 'medium', noisy: true },
+  { id: 'ring', name: 'Ring mail', base: 14, dex: 'none', group: 'heavy', noisy: true },
+  { id: 'chainmail', name: 'Chain mail', base: 16, dex: 'none', group: 'heavy', noisy: true, str: 13 },
+  { id: 'splint', name: 'Splint', base: 17, dex: 'none', group: 'heavy', noisy: true, str: 15 },
+  { id: 'plate', name: 'Plate', base: 18, dex: 'none', group: 'heavy', noisy: true, str: 15 },
+  { id: 'barbarian', name: 'Barbarian, unarmored', base: 10, dex: 'all', plus: 'con' },
+  { id: 'monk', name: 'Monk, unarmored', base: 10, dex: 'all', plus: 'wis', noShield: true },
+  { id: 'mage', name: 'Mage Armor spell', base: 13, dex: 'all' },
+  { id: 'draconic', name: 'Draconic sorcerer', base: 13, dex: 'all' },
+];
+export const SHIELD = 2;
+
+export const POINT_BUY = { points: 27, min: 8, max: 15, cost: { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 }, spread: [15, 14, 13, 12, 10, 8] };
 export const CONDITIONS = ['Blinded', 'Charmed', 'Concentrating', 'Deafened', 'Frightened', 'Grappled', 'Incapacitated',
   'Invisible', 'Paralyzed', 'Petrified', 'Poisoned', 'Prone', 'Restrained', 'Stunned', 'Unconscious'];
