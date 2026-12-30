@@ -5,7 +5,7 @@ Live party screens for a D&D table. The DM runs the game on a laptop, tablet or 
 ## How it works
 
 - **The site** is static, with no build step. GitHub Pages serves it from `main`.
-- **The server** in `server/` runs on Cloudflare Workers with Durable Objects, and fits the free plan. It holds every game, checks every change, saves it straight away, and sends each person only what they may see. Cloudflare publishes it on every push to `main`. Its address goes in `config.js`.
+- **The server** in `server/` runs on Cloudflare Workers with Durable Objects, and fits the free plan. It holds every game, checks every change, saves it straight away, and sends each person only what they may see. Cloudflare publishes it on every push to `main`. It has no address of its own: a Cloudflare Pages project, `gate/`, passes requests to it, so the public address does not show the account name. That address is in `config.js` and in the security policy in `index.html`.
 - **Players** need only the room code. **The DM** signs in with one password, which opens all games on any device.
 
 To replace a forgotten DM password, add a secret named `DM_PASSWORD` to the Worker in Cloudflare (Settings, Variables and Secrets). It becomes the password and signs every device out.
